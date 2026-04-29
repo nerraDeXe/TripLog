@@ -1,30 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
-import { Map, MapPin, CalendarDays, Navigation, LogOut, Sun, Compass } from 'lucide-react';
-
-const upcomingTrips = [
-  { id: 1, destination: 'Paris, France', date: '2026-05-15', daysAway: 18 },
-  { id: 2, destination: 'Kyoto, Japan', date: '2026-08-10', daysAway: 105 }
-];
-
-const travelRecords = [
-  { id: 101, destination: 'London, UK', duration: '5 days', status: 'Completed', rating: 4.5 },
-  { id: 102, destination: 'New York, USA', duration: '7 days', status: 'Completed', rating: 5.0 },
-  { id: 103, destination: 'Bali, Indonesia', duration: '14 days', status: 'Draft', rating: null }
-];
-
-// Component to recenter map when location changes
-const RecenterMap = ({ location }) => {
-  const map = useMap();
-  useEffect(() => {
-    if (location) {
-      map.flyTo(location, 13);
-    }
-  }, [location, map]);
-  return null;
-};
+import { MapPin, CalendarDays, Navigation, LogOut, Sun, Compass, Trash2, Edit2 } from 'lucide-react';
+import TripForm from '../components/TripForm';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -33,11 +10,18 @@ const Dashboard = () => {
   const [places, setPlaces] = useState(null);
   const [errorWeather, setErrorWeather] = useState(null);
   const [errorPlaces, setErrorPlaces] = useState(null);
-  const [showMap, setShowMap] = useState(false);
+  
+  // Trip State
+  const [trips, setTrips] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingTrip, setEditingTrip] = useState(null);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token) navigate('/');
+    if (!token) {
+      navigate('/');
+      return;
+    }
     
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -49,7 +33,25 @@ const Dashboard = () => {
         }
       );
     }
+
+    fetchTrips(token);
   }, [navigate]);
+
+  const fetchTrips = async (token) => {
+    try {
+      const res = await fetch('http://localhost:5000/api/trips', {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setTrips(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch trips', err);
+    }
+  };
 
   useEffect(() => {
     if (!userLocation) return;
@@ -66,6 +68,65 @@ const Dashboard = () => {
       .catch(err => setErrorPlaces(err.message || 'Failed'));
   }, [userLocation]);
 
+  const handleSaveTrip = async (tripData) => {
+    const token = localStorage.getItem('token');
+    try {
+      const method = editingTrip ? 'PUT' : 'POST';
+      const url = editingTrip ? `http://localhost:5000/api/trips/${editingTrip._id}` : 'http://localhost:5000/api/trips';
+      
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(tripData)
+      });
+      
+      if (res.ok) {
+        setShowForm(false);
+        setEditingTrip(null);
+        fetchTrips(token);
+      } else {
+        alert("Failed to save trip");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Error saving trip");
+    }
+  };
+
+  const handleDeleteTrip = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm("Are you sure you want to delete this trip?")) return;
+    
+    const token = localStorage.getItem('token');
+    try {
+      const res = await fetch(`http://localhost:5000/api/trips/${id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        fetchTrips(token);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const calculateDaysAway = (dateString) => {
+    const today = new Date();
+    const target = new Date(dateString);
+    const diffTime = target - today;
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return diffDays > 0 ? diffDays : 0;
+  };
+
+  const upcomingTrips = trips.filter(t => t.status === 'Upcoming');
+  const travelRecords = trips.filter(t => t.status !== 'Upcoming');
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: 'var(--bg-color)' }}>
       {/* Top Navigation */}
@@ -76,11 +137,11 @@ const Dashboard = () => {
         </div>
         
         <div style={{ display: 'flex', gap: '15px' }}>
-          <button className={showMap ? "btn-outline" : "btn"} onClick={() => setShowMap(false)}>
+          <button className={showForm ? "btn-outline" : "btn"} onClick={() => { setShowForm(false); setEditingTrip(null); }}>
             <CalendarDays size={18} /> Dashboard
           </button>
-          <button className={!showMap ? "btn-outline" : "btn"} onClick={() => setShowMap(true)}>
-            <Map size={18} /> Create New Trip
+          <button className={!showForm ? "btn-outline" : "btn"} onClick={() => { setShowForm(true); setEditingTrip(null); }}>
+            <MapPin size={18} /> Create New Trip
           </button>
           <button className="btn-outline" onClick={() => { localStorage.removeItem('token'); navigate('/'); }} style={{ borderColor: '#ef4444', color: '#ef4444' }}>
             <LogOut size={18} /> Logout
@@ -91,26 +152,15 @@ const Dashboard = () => {
       {/* Main Content Area */}
       <div style={{ display: 'flex', gap: '20px', flex: 1, overflow: 'hidden', padding: '0 20px 20px 20px' }}>
         
-        {showMap ? (
-          /* MAP VIEW */
-          <main className="panel" style={{ flex: 2, padding: '20px', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <MapPin color="var(--primary-color)" />
-              <h3 style={{ margin: 0 }}>Select Destination</h3>
-            </div>
-            <div style={{ flex: 1, borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--panel-border)' }}>
-              <MapContainer center={userLocation} zoom={13} scrollWheelZoom={false} style={{ height: '100%', width: '100%' }}>
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                  url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                />
-                <RecenterMap location={userLocation} />
-                <Marker position={userLocation}>
-                  <Popup>You are here!</Popup>
-                </Marker>
-              </MapContainer>
-            </div>
-          </main>
+        {showForm ? (
+          <div style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
+            <TripForm 
+              trip={editingTrip} 
+              onSave={handleSaveTrip} 
+              onCancel={() => { setShowForm(false); setEditingTrip(null); }} 
+              initialLocation={userLocation}
+            />
+          </div>
         ) : (
           /* DASHBOARD VIEW */
           <main style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: '20px', overflowY: 'auto', paddingRight: '5px' }}>
@@ -120,41 +170,71 @@ const Dashboard = () => {
                 <CalendarDays color="var(--primary-color)" />
                 <h3 style={{ margin: 0 }}>Upcoming Trips</h3>
               </div>
-              <div style={{ display: 'flex', gap: '15px' }}>
-                {upcomingTrips.map(trip => (
-                  <div key={trip.id} style={{ flex: 1, padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)' }}>
-                    <h4 style={{ fontSize: '1.2rem', marginBottom: '5px', color: 'var(--text-color)' }}>{trip.destination}</h4>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>{new Date(trip.date).toLocaleDateString()}</p>
-                    <span style={{ display: 'inline-block', padding: '4px 10px', backgroundColor: 'var(--bg-color)', color: 'var(--primary-color)', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                      In {trip.daysAway} days
-                    </span>
-                  </div>
-                ))}
-              </div>
+              {upcomingTrips.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)' }}>No upcoming trips. Time to plan one!</p>
+              ) : (
+                <div style={{ display: 'flex', gap: '15px', overflowX: 'auto', paddingBottom: '10px' }}>
+                  {upcomingTrips.map(trip => (
+                    <div 
+                      key={trip._id} 
+                      onClick={() => { setEditingTrip(trip); setShowForm(true); }}
+                      style={{ minWidth: '250px', flex: 1, padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)', cursor: 'pointer', position: 'relative' }}
+                    >
+                      <button style={{ position: 'absolute', top: '10px', right: '10px', background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={(e) => handleDeleteTrip(trip._id, e)}>
+                        <Trash2 size={16} />
+                      </button>
+                      <h4 style={{ fontSize: '1.2rem', marginBottom: '5px', color: 'var(--text-color)', paddingRight: '20px' }}>{trip.name}</h4>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>
+                        {trip.locations && trip.locations.length > 0 ? trip.locations[0].name.split(',')[0] : 'No location'}
+                      </p>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>
+                        {trip.startDate ? new Date(trip.startDate).toLocaleDateString() : 'No date'}
+                      </p>
+                      {trip.startDate && (
+                        <span style={{ display: 'inline-block', padding: '4px 10px', backgroundColor: 'var(--bg-color)', color: 'var(--primary-color)', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                          In {calculateDaysAway(trip.startDate)} days
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Travel Records */}
             <div className="panel" style={{ padding: '20px', flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
                 <Navigation color="var(--primary-color)" />
-                <h3 style={{ margin: 0 }}>Travel Records</h3>
+                <h3 style={{ margin: 0 }}>Travel Records & Drafts</h3>
               </div>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {travelRecords.map(record => (
-                  <li key={record.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)' }}>
-                    <div>
-                      <h4 style={{ fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-color)' }}>{record.destination}</h4>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>{record.duration}</p>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                      {record.rating && <span style={{ fontWeight: '600', color: '#eab308' }}>★ {record.rating}</span>}
-                      <span style={{ padding: '4px 10px', backgroundColor: record.status === 'Completed' ? '#dcfce7' : '#f1f5f9', color: record.status === 'Completed' ? '#166534' : '#64748b', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                        {record.status}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              {travelRecords.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)' }}>No records yet.</p>
+              ) : (
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {travelRecords.map(record => (
+                    <li 
+                      key={record._id} 
+                      onClick={() => { setEditingTrip(record); setShowForm(true); }}
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)', cursor: 'pointer' }}
+                    >
+                      <div>
+                        <h4 style={{ fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-color)' }}>{record.name}</h4>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
+                          {record.locations && record.locations.length > 0 ? record.locations.map(l => l.name.split(',')[0]).join(' - ') : 'No locations'}
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                        <span style={{ padding: '4px 10px', backgroundColor: record.status === 'Completed' ? '#dcfce7' : '#f1f5f9', color: record.status === 'Completed' ? '#166534' : '#64748b', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                          {record.status}
+                        </span>
+                        <button style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={(e) => handleDeleteTrip(record._id, e)}>
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </main>
         )}

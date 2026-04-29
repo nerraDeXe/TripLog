@@ -6,12 +6,13 @@ router.get('/', async (req, res) => {
     const apiKey = process.env.FOURSQUARE_API_KEY;
     const lat = req.query.lat || '51.505';
     const lon = req.query.lon || '-0.09';
+    const query = req.query.query ? `&query=${req.query.query}` : '';
 
     if (!apiKey) {
       return res.status(500).json({ error: 'Foursquare API key is missing' });
     }
 
-    const response = await fetch(`https://api.foursquare.com/v3/places/search?ll=${lat},${lon}&limit=5`, {
+    const response = await fetch(`https://api.foursquare.com/v3/places/search?ll=${lat},${lon}&limit=5${query}`, {
       headers: {
         'Authorization': apiKey,
         'accept': 'application/json'
