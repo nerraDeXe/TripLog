@@ -13,7 +13,8 @@ const TripSchema = new mongoose.Schema({
   locations: [{
     name: String,
     lat: Number,
-    lon: Number
+    lon: Number,
+    photo: String
   }],
   startDate: {
     type: Date,
@@ -29,10 +30,20 @@ const TripSchema = new mongoose.Schema({
   notes: {
     type: String,
   },
+  checklist: [{
+    text: String,
+    completed: Boolean
+  }],
   itinerary: [{
     day: Number,
     date: Date,
-    description: String
+    description: String,
+    places: [{
+      name: String,
+      lat: Number,
+      lon: Number,
+      fsq_id: String
+    }]
   }],
   status: {
     type: String,

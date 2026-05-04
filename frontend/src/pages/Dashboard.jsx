@@ -3,6 +3,44 @@ import { useNavigate } from 'react-router-dom';
 import { MapPin, CalendarDays, Navigation, LogOut, Sun, Compass, Trash2, Edit2 } from 'lucide-react';
 import TripForm from '../components/TripForm';
 
+const ImageCarousel = ({ locations, style }) => {
+  const photos = locations?.filter(loc => loc.photo).map(loc => loc.photo) || [];
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  useEffect(() => {
+    if (photos.length > 1) {
+      const interval = setInterval(() => {
+        setCurrentIndex(prev => (prev + 1) % photos.length);
+      }, 10000);
+      return () => clearInterval(interval);
+    }
+  }, [photos.length]);
+
+  if (photos.length === 0) return null;
+
+  return (
+    <div style={{ position: 'relative', overflow: 'hidden', ...style }}>
+      {photos.map((photo, i) => (
+        <img 
+          key={i}
+          src={photo} 
+          alt={`Location ${i}`} 
+          style={{ 
+            width: '100%', 
+            height: '100%', 
+            objectFit: 'cover', 
+            position: 'absolute', 
+            top: 0, 
+            left: 0, 
+            opacity: i === currentIndex ? 1 : 0, 
+            transition: 'opacity 1s ease-in-out' 
+          }} 
+        />
+      ))}
+    </div>
+  );
+};
+
 const Dashboard = () => {
   const navigate = useNavigate();
   const [userLocation, setUserLocation] = useState([51.505, -0.09]);
@@ -10,6 +48,7 @@ const Dashboard = () => {
   const [places, setPlaces] = useState(null);
   const [errorWeather, setErrorWeather] = useState(null);
   const [errorPlaces, setErrorPlaces] = useState(null);
+  const [selectedNearbyPlace, setSelectedNearbyPlace] = useState(null);
   
   // Trip State
   const [trips, setTrips] = useState([]);
@@ -153,12 +192,15 @@ const Dashboard = () => {
       <div style={{ display: 'flex', gap: '20px', flex: 1, overflow: 'hidden', padding: '0 20px 20px 20px' }}>
         
         {showForm ? (
-          <div style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
             <TripForm 
               trip={editingTrip} 
               onSave={handleSaveTrip} 
               onCancel={() => { setShowForm(false); setEditingTrip(null); }} 
               initialLocation={userLocation}
+              explorePlaces={places}
+              selectedNearbyPlace={selectedNearbyPlace}
+              setSelectedNearbyPlace={setSelectedNearbyPlace}
             />
           </div>
         ) : (
@@ -180,9 +222,10 @@ const Dashboard = () => {
                       onClick={() => { setEditingTrip(trip); setShowForm(true); }}
                       style={{ minWidth: '250px', flex: 1, padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)', cursor: 'pointer', position: 'relative' }}
                     >
-                      <button style={{ position: 'absolute', top: '10px', right: '10px', background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={(e) => handleDeleteTrip(trip._id, e)}>
+                      <button style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.8)', border: 'none', color: '#ef4444', cursor: 'pointer', borderRadius: '50%', padding: '5px', zIndex: 10 }} onClick={(e) => handleDeleteTrip(trip._id, e)}>
                         <Trash2 size={16} />
                       </button>
+                      <ImageCarousel locations={trip.locations} style={{ width: '100%', height: '140px', borderRadius: '8px', marginBottom: '15px' }} />
                       <h4 style={{ fontSize: '1.2rem', marginBottom: '5px', color: 'var(--text-color)', paddingRight: '20px' }}>{trip.name}</h4>
                       <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>
                         {trip.locations && trip.locations.length > 0 ? trip.locations[0].name.split(',')[0] : 'No location'}
@@ -217,11 +260,14 @@ const Dashboard = () => {
                       onClick={() => { setEditingTrip(record); setShowForm(true); }}
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)', cursor: 'pointer' }}
                     >
-                      <div>
-                        <h4 style={{ fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-color)' }}>{record.name}</h4>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
-                          {record.locations && record.locations.length > 0 ? record.locations.map(l => l.name.split(',')[0]).join(' - ') : 'No locations'}
-                        </p>
+                      <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+                        <ImageCarousel locations={record.locations} style={{ width: '80px', height: '80px', borderRadius: '8px', flexShrink: 0 }} />
+                        <div>
+                          <h4 style={{ fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-color)' }}>{record.name}</h4>
+                          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
+                            {record.locations && record.locations.length > 0 ? record.locations.map(l => l.name.split(',')[0]).join(' - ') : 'No locations'}
+                          </p>
+                        </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
                         <span style={{ padding: '4px 10px', backgroundColor: record.status === 'Completed' ? '#dcfce7' : '#f1f5f9', color: record.status === 'Completed' ? '#166534' : '#64748b', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
@@ -240,7 +286,8 @@ const Dashboard = () => {
         )}
 
         {/* Sidebar (Weather & Places) */}
-        <aside style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
+        {!showForm && (
+          <aside style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
           <div className="panel" style={{ padding: '20px', flex: '0 0 auto', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
               <Sun color="var(--primary-color)" />
@@ -273,9 +320,23 @@ const Dashboard = () => {
               <div style={{ flex: 1, overflowY: 'auto', paddingRight: '5px' }}>
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {places.map((place, idx) => (
-                    <li key={place.fsq_id || idx} style={{ padding: '12px', background: '#f8fafc', borderRadius: '12px', borderLeft: '4px solid var(--primary-color)', transition: 'transform 0.2s', cursor: 'pointer' }} onMouseEnter={e => e.currentTarget.style.transform = 'translateX(5px)'} onMouseLeave={e => e.currentTarget.style.transform = 'translateX(0)'}>
-                      <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: 'var(--text-color)' }}>{place.name}</h4>
-                      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{place.category} • {place.distance}m away</p>
+                    <li 
+                      key={place.fsq_id || idx} 
+                      style={{ padding: '12px', background: selectedNearbyPlace?.fsq_id === place.fsq_id ? '#e2e8f0' : '#f8fafc', borderRadius: '12px', borderLeft: '4px solid var(--primary-color)', transition: 'transform 0.2s', cursor: 'pointer', display: 'flex', gap: '10px', alignItems: 'center' }} 
+                      onMouseEnter={e => e.currentTarget.style.transform = 'translateX(5px)'} 
+                      onMouseLeave={e => e.currentTarget.style.transform = 'translateX(0)'}
+                      onClick={() => {
+                        setSelectedNearbyPlace(place);
+                        if (!showForm) setShowForm(true);
+                      }}
+                    >
+                      {place.photo && (
+                        <img src={place.photo} alt={place.name} style={{ width: '50px', height: '50px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+                      )}
+                      <div>
+                        <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: 'var(--text-color)' }}>{place.name}</h4>
+                        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{place.category} • {place.distance}m away</p>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -284,7 +345,8 @@ const Dashboard = () => {
               <p style={{ color: 'var(--text-muted)' }}>Loading places...</p>
             )}
           </div>
-        </aside>
+          </aside>
+        )}
       </div>
     </div>
   );
