@@ -18,11 +18,16 @@ router.get('/', async (req, res) => {
     const data = await response.json();
     
     res.json({
-      temperature: Math.round(data.main.temp),
-      description: data.weather[0].description,
-      icon: data.weather[0].icon,
-      location: data.name
-    });
+  temperature: Math.round(data.main.temp),
+  description: data.weather[0].description,
+  icon: data.weather[0].icon,
+  location: data.name,
+  // New fields for your UI:
+  feelsLike: Math.round(data.main.feels_like),
+  humidity: data.main.humidity,
+  windSpeed: data.wind.speed,
+  visibility: data.visibility / 1000 // Convert meters to kilometers
+});
   } catch (error) {
     console.error('Weather API Error:', error);
     res.status(500).json({ error: 'Failed to fetch weather data' });

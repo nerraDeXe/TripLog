@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker, Polyline } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, Star, Clock, Phone, DollarSign, Info, Calendar, CheckCircle, Circle, Navigation, Map, Filter, Heart, Share2, MoreVertical, ArrowLeft, ArrowRight, Maximize2, Minimize2 } from 'lucide-react';
+import { MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, Info, Calendar, CheckCircle, Navigation, Heart, ArrowLeft, ArrowRight, Maximize2, Minimize2 } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
 
 const RecenterMap = ({ location }) => {
@@ -53,9 +53,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [activeTab, setActiveTab] = useState('locations');
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [notification, setNotification] = useState(null);
 
   // Autosave state
-  const [draftId, setDraftId] = useState(trip?._id || trip?._id || null);
+  const [draftId, setDraftId] = useState(trip?._id || null);
   const [isSaving, setIsSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
@@ -88,7 +89,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             });
             if (res.ok) {
               const data = await res.json();
-              setDraftId(data._id || data.id || data._id);
+              setDraftId(data._id || data.id);
               setLastSaved(new Date());
             }
           } else {
@@ -152,8 +153,35 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [distanceData, setDistanceData] = useState({});
   const [calculatingDistance, setCalculatingDistance] = useState(null);
   const [routeGeometries, setRouteGeometries] = useState({});
-  const [routeSummary, setRouteSummary] = useState(null);
   const [showRouteOnMap, setShowRouteOnMap] = useState(false);
+
+  // Show notification function
+  const showNotification = (message, type = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  // Add location from marker click
+  const addLocationFromMarker = (place) => {
+    // Check if location already exists
+    const exists = locations.some(loc => 
+      Math.abs(loc.lat - place.lat) < 0.0001 && Math.abs(loc.lon - place.lon) < 0.0001
+    );
+    
+    if (exists) {
+      showNotification(`⚠️ "${place.name?.split(',')[0] || place.name}" is already in your destinations`, 'warning');
+      return;
+    }
+    
+    const newLoc = { 
+      name: place.name || place.display_name, 
+      lat: place.lat, 
+      lon: place.lon 
+    };
+    setLocations([...locations, newLoc]);
+    setMapCenter([newLoc.lat, newLoc.lon]);
+    showNotification(`✓ Added "${newLoc.name.split(',')[0]}" to destinations`);
+  };
 
   const openDetailModal = async (place) => {
     setDetailLoading(true);
@@ -304,6 +332,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     setMapCenter([newLoc.lat, newLoc.lon]);
     setSearchResults([]);
     setSearchQuery('');
+    showNotification(`✓ Added "${newLoc.name.split(',')[0]}" to destinations`);
   };
 
   const handleItinPlaceSearch = async (dayIdx, query) => {
@@ -339,13 +368,14 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
 
   const removeLocation = (index) => {
     const newLocs = [...locations];
-    newLocs.splice(index, 1);
+    const removed = newLocs.splice(index, 1);
     setLocations(newLocs);
+    showNotification(`🗑️ Removed "${removed[0].name.split(',')[0]}" from destinations`, 'info');
   };
 
   const addLocationToFavorites = (loc) => {
     if (!draftId) {
-      alert('Please save your trip first before saving favorites');
+      showNotification('Please save your trip first before saving favorites', 'warning');
       return;
     }
     const favorite = { 
@@ -357,6 +387,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     };
     if (!favorites.find(f => f.placeId === favorite.placeId)) {
       setFavorites([...favorites, favorite]);
+      showNotification(`❤️ Added "${loc.name.split(',')[0]}" to favorites`);
     }
   };
 
@@ -380,7 +411,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   };
 
   const handleHotelSearch = async () => {
-    if (locations.length === 0) return alert("Please add at least one location first to find hotels nearby.");
+    if (locations.length === 0) return showNotification("Please add at least one location first to find hotels nearby.", 'warning');
     setSearchingHotels(true);
     const primaryLoc = locations[0];
     try {
@@ -397,23 +428,26 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const addHotel = (hotel) => {
     setAccommodations([...accommodations, { name: hotel.name, address: hotel.address, fsq_id: hotel.fsq_id, lat: hotel.lat, lon: hotel.lon }]);
     setHotelResults([]);
+    showNotification(`🏨 Added "${hotel.name}" to accommodations`);
   };
 
   const removeHotel = (index) => {
     const newAcc = [...accommodations];
-    newAcc.splice(index, 1);
+    const removed = newAcc.splice(index, 1);
     setAccommodations(newAcc);
+    showNotification(`🗑️ Removed "${removed[0].name}" from accommodations`, 'info');
   };
 
   const handleSave = () => {
     if (!name || !startDate || !endDate) {
-      alert("Please fill in the Trip Name, Start Date, and End Date before saving.");
+      showNotification("Please fill in the Trip Name, Start Date, and End Date before saving.", 'warning');
       return;
     }
     const tripData = {
       name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites
     };
     onSave(tripData);
+    showNotification(`✓ Trip "${name}" saved successfully!`);
   };
 
   const getChecklistProgress = () => {
@@ -435,7 +469,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
       display: 'flex', 
       height: '100vh', 
       overflow: 'hidden',
-      background: '#047857'  // Dark Emerald background
+      background: '#047857'
     }}>
       {/* Sidebar */}
       <div style={{
@@ -481,7 +515,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             <div style={{
               padding: '24px',
               borderBottom: '1px solid #e2e8f0',
-              background: '#047857',  // Dark Emerald
+              background: '#047857',
               color: 'white'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -515,7 +549,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       border: 'none',
                       borderRadius: '8px',
                       padding: '8px 16px',
-                      color: '#10B981',  // Emerald
+                      color: '#10B981',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -558,8 +592,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       padding: '12px 16px',
                       background: 'none',
                       border: 'none',
-                      borderBottom: activeTab === tab.id ? '2px solid #10B981' : '2px solid transparent',  // Emerald
-                      color: activeTab === tab.id ? '#047857' : '#64748b',  // Dark Emerald / Slate
+                      borderBottom: activeTab === tab.id ? '2px solid #10B981' : '2px solid transparent',
+                      color: activeTab === tab.id ? '#047857' : '#64748b',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -673,7 +707,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                               cursor: 'pointer',
                               transition: 'background 0.15s'
                             }}
-                            onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}  // Light Mint
+                            onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}
                             onMouseLeave={e => e.currentTarget.style.background = 'white'}
                           >
                             <div style={{ fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
@@ -692,7 +726,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     {locations.length === 0 ? (
                       <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
                         <MapPin size={48} strokeWidth={1} />
-                        <p style={{ marginTop: '12px' }}>No destinations added yet.<br />Search above to add places.</p>
+                        <p style={{ marginTop: '12px' }}>No destinations added yet.<br />Search above or click on map pins to add places.</p>
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -713,7 +747,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                               <div style={{
                                 width: '28px',
                                 height: '28px',
-                                background: '#10B981',  // Emerald
+                                background: '#10B981',
                                 borderRadius: '50%',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -732,7 +766,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             <div style={{ display: 'flex', gap: '8px' }}>
                               <button
                                 onClick={() => openDetailModal(loc)}
-                                style={{ background: 'none', border: 'none', color: '#10B981', cursor: 'pointer', padding: '4px' }}  // Emerald
+                                style={{ background: 'none', border: 'none', color: '#10B981', cursor: 'pointer', padding: '4px' }}
                               >
                                 <Info size={16} />
                               </button>
@@ -758,7 +792,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   {/* Distance Card */}
                   {locations.length > 1 && (
                     <div style={{
-                      background: '#047857',  // Dark Emerald
+                      background: '#047857',
                       borderRadius: '12px',
                       padding: '16px',
                       color: 'white'
@@ -934,8 +968,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     onClick={() => setShowPackingTemplates(!showPackingTemplates)}
                     style={{
                       padding: '12px',
-                      background: '#D1FAE5',  // Light Mint
-                      border: '1px solid #10B981',  // Emerald
+                      background: '#D1FAE5',
+                      border: '1px solid #10B981',
                       borderRadius: '8px',
                       cursor: 'pointer',
                       display: 'flex',
@@ -943,7 +977,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       justifyContent: 'center',
                       gap: '8px',
                       fontSize: '0.9rem',
-                      color: '#047857'  // Dark Emerald
+                      color: '#047857'
                     }}
                   >
                     <Plus size={18} /> Use Template
@@ -976,13 +1010,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     <div style={{ marginBottom: '20px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.8rem' }}>
                         <span>Packing Progress</span>
-                        <span style={{ color: '#047857', fontWeight: 600 }}>{Math.round(getChecklistProgress())}%</span>  {/* Dark Emerald */}
+                        <span style={{ color: '#047857', fontWeight: 600 }}>{Math.round(getChecklistProgress())}%</span>
                       </div>
                       <div style={{ background: '#e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
                         <div style={{
                           width: `${getChecklistProgress()}%`,
                           height: '6px',
-                          background: '#10B981',  // Emerald
+                          background: '#10B981',
                           transition: 'width 0.3s'
                         }} />
                       </div>
@@ -1001,7 +1035,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             newCheck[idx].checked = !newCheck[idx].checked;
                             setChecklist(newCheck);
                           }}
-                          style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#10B981' }}  // Emerald
+                          style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#10B981' }}
                         />
                         <input
                           type="text"
@@ -1038,15 +1072,15 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     onClick={() => setChecklist([...checklist, { name: '', checked: false }])}
                     style={{
                       padding: '10px',
-                      background: '#D1FAE5',  // Light Mint
-                      border: '1px dashed #10B981',  // Emerald
+                      background: '#D1FAE5',
+                      border: '1px dashed #10B981',
                       borderRadius: '8px',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '8px',
-                      color: '#047857'  // Dark Emerald
+                      color: '#047857'
                     }}
                   >
                     <Plus size={16} /> Add Item
@@ -1061,7 +1095,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     disabled={searchingHotels || locations.length === 0}
                     style={{
                       padding: '12px',
-                      background: '#10B981',  // Emerald
+                      background: '#10B981',
                       border: 'none',
                       borderRadius: '8px',
                       color: 'white',
@@ -1095,7 +1129,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             onClick={() => addHotel(hotel)}
                             style={{
                               padding: '6px 12px',
-                              background: '#10B981',  // Emerald
+                              background: '#10B981',
                               border: 'none',
                               borderRadius: '6px',
                               color: 'white',
@@ -1121,7 +1155,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       accommodations.map((hotel, idx) => (
                         <div key={idx} style={{
                           padding: '12px',
-                          background: '#D1FAE5',  // Light Mint
+                          background: '#D1FAE5',
                           borderRadius: '8px',
                           marginBottom: '8px',
                           display: 'flex',
@@ -1130,7 +1164,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                         }}>
                           <div>
                             <div style={{ fontWeight: 500 }}>{hotel.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#047857' }}>{hotel.address}</div>  {/* Dark Emerald */}
+                            <div style={{ fontSize: '0.75rem', color: '#047857' }}>{hotel.address}</div>
                           </div>
                           <button
                             onClick={() => removeHotel(idx)}
@@ -1180,7 +1214,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     width: '40px',
                     height: '40px',
                     borderRadius: '10px',
-                    background: activeTab === tab.id ? '#10B981' : 'transparent',  // Emerald
+                    background: activeTab === tab.id ? '#10B981' : 'transparent',
                     border: 'none',
                     color: activeTab === tab.id ? 'white' : '#64748b',
                     cursor: 'pointer',
@@ -1201,7 +1235,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 width: '40px',
                 height: '40px',
                 borderRadius: '10px',
-                background: '#10B981',  // Emerald
+                background: '#10B981',
                 border: 'none',
                 color: 'white',
                 cursor: 'pointer',
@@ -1244,41 +1278,79 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             <Polyline 
               key={key} 
               positions={geometry} 
-              pathOptions={{ color: '#10B981', weight: 4, opacity: 0.8 }}  // Emerald
+              pathOptions={{ color: '#10B981', weight: 4, opacity: 0.8 }}
             />
           ))}
           
-          {/* Base Locations */}
+          {/* Base Locations - Click to view details */}
           {locations.map((loc, i) => (
             <Marker 
               key={`loc-${i}`} 
               position={[loc.lat, loc.lon]}
-              icon={createCustomIcon('#10B981', (i + 1).toString())}  // Emerald
+              icon={createCustomIcon('#10B981', (i + 1).toString())}
             >
               <Popup>
                 <div style={{ padding: '8px' }}>
                   <strong>{loc.name.split(',')[0]}</strong>
                   <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>{loc.name}</div>
+                  <button
+                    onClick={() => openDetailModal(loc)}
+                    style={{
+                      marginTop: '8px',
+                      padding: '4px 8px',
+                      background: '#10B981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.7rem',
+                      width: '100%'
+                    }}
+                  >
+                    View Details
+                  </button>
                 </div>
               </Popup>
             </Marker>
           ))}
           
-          {/* Hotels */}
+          {/* Hotels - Click to add to destinations */}
           {accommodations.filter(a => a.lat && a.lon).map((acc, i) => (
             <Marker 
               key={`hotel-${i}`} 
               position={[acc.lat, acc.lon]}
               icon={createCustomIcon('#ef4444')}
+              eventHandlers={{
+                click: () => {
+                  addLocationFromMarker(acc);
+                }
+              }}
             >
               <Popup>
                 <strong>{acc.name}</strong><br/>
                 Hotel
+                <button
+                  onClick={() => addLocationFromMarker(acc)}
+                  style={{
+                    marginTop: '8px',
+                    padding: '4px 8px',
+                    background: '#10B981',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    fontSize: '0.7rem',
+                    display: 'block',
+                    width: '100%'
+                  }}
+                >
+                  Add to Destinations
+                </button>
               </Popup>
             </Marker>
           ))}
           
-          {/* Explore Nearby */}
+          {/* Explore Nearby - Click to add to destinations */}
           {showExplorePlaces && localExplorePlaces.map((place, i) => {
             if (!place.lat || !place.lon) return null;
             return (
@@ -1286,10 +1358,32 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 key={`explore-${i}`} 
                 position={[place.lat, place.lon]}
                 icon={createCustomIcon('#f59e0b')}
+                eventHandlers={{
+                  click: () => {
+                    addLocationFromMarker(place);
+                  }
+                }}
               >
                 <Popup>
                   <strong>{place.name}</strong><br/>
                   {place.category}
+                  <button
+                    onClick={() => addLocationFromMarker(place)}
+                    style={{
+                      marginTop: '8px',
+                      padding: '4px 8px',
+                      background: '#10B981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.7rem',
+                      display: 'block',
+                      width: '100%'
+                    }}
+                  >
+                    Add to Destinations
+                  </button>
                 </Popup>
               </Marker>
             );
@@ -1312,7 +1406,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           }}>
             <div style={{
               padding: '16px',
-              background: '#047857',  // Dark Emerald
+              background: '#047857',
               color: 'white',
               display: 'flex',
               justifyContent: 'space-between',
@@ -1321,6 +1415,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Compass size={20} />
                 <h3 style={{ margin: 0, fontSize: '1rem' }}>Explore Nearby</h3>
+                <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>Click any pin to add</span>
               </div>
               <button
                 onClick={() => setShowExplorePlaces(false)}
@@ -1330,20 +1425,20 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               </button>
             </div>
             
-            {/* Range Filter */}
-            <div style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '8px' }}>
-              {['all', 'restaurant', 'cafe', 'museum', 'park'].map(cat => (
+            {/* Category Filter */}
+            <div style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {['all', 'restaurant', 'cafe', 'museum', 'park', 'hotel'].map(cat => (
                 <button
                   key={cat}
                   onClick={() => setExploreCategory(cat)}
                   style={{
-                    padding: '6px 12px',
+                    padding: '4px 10px',
                     borderRadius: '20px',
-                    border: '1px solid #10B981',  // Emerald
-                    background: exploreCategory === cat ? '#D1FAE5' : 'white',  // Light Mint
-                    color: exploreCategory === cat ? '#047857' : '#64748b',  // Dark Emerald
+                    border: '1px solid #10B981',
+                    background: exploreCategory === cat ? '#D1FAE5' : 'white',
+                    color: exploreCategory === cat ? '#047857' : '#64748b',
                     cursor: 'pointer',
-                    fontSize: '0.75rem',
+                    fontSize: '0.7rem',
                     fontWeight: exploreCategory === cat ? 600 : 400
                   }}
                 >
@@ -1357,10 +1452,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               {localExplorePlaces.map((place, idx) => (
                 <div
                   key={idx}
-                  onClick={() => {
-                    setMapCenter([place.lat, place.lon]);
-                    setSelectedNearbyPlace(place);
-                  }}
                   style={{
                     padding: '12px',
                     marginBottom: '8px',
@@ -1369,15 +1460,21 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     cursor: 'pointer',
                     transition: 'all 0.2s'
                   }}
-                  onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}  // Light Mint
+                  onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}
                   onMouseLeave={e => e.currentTarget.style.background = '#f8fafc'}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div 
+                    onClick={() => {
+                      setMapCenter([place.lat, place.lon]);
+                      setSelectedNearbyPlace(place);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '12px' }}
+                  >
                     {place.photo ? (
                       <img src={place.photo} alt={place.name} style={{ width: '48px', height: '48px', borderRadius: '8px', objectFit: 'cover' }} />
                     ) : (
                       <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <MapPin size={24} color="#10B981" />  {/* Emerald */}
+                        <MapPin size={24} color="#10B981" />
                       </div>
                     )}
                     <div style={{ flex: 1 }}>
@@ -1387,16 +1484,22 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        addLocationToFavorites(place);
+                        addLocationFromMarker(place);
                       }}
                       style={{
-                        background: 'none',
+                        padding: '6px 10px',
+                        background: '#10B981',
                         border: 'none',
+                        borderRadius: '6px',
+                        color: 'white',
                         cursor: 'pointer',
-                        color: favorites.some(f => f.name === place.name) ? '#fbbf24' : '#cbd5e1'
+                        fontSize: '0.7rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
                       }}
                     >
-                      <Heart size={18} fill={favorites.some(f => f.name === place.name) ? '#fbbf24' : 'none'} />
+                      <Plus size={12} /> Add
                     </button>
                   </div>
                 </div>
@@ -1414,11 +1517,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 style={{
                   width: '100%',
                   padding: '12px',
-                  background: '#D1FAE5',  // Light Mint
+                  background: '#D1FAE5',
                   border: 'none',
                   borderTop: '1px solid #e2e8f0',
                   cursor: 'pointer',
-                  color: '#047857',  // Dark Emerald
+                  color: '#047857',
                   fontWeight: 500
                 }}
               >
@@ -1442,7 +1545,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#047857'  // Dark Emerald
+              color: '#047857'
             }}
           >
             {isMapFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
@@ -1452,7 +1555,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             <button
               onClick={() => setShowRouteOnMap(true)}
               style={{
-                background: '#10B981',  // Emerald
+                background: '#10B981',
                 border: 'none',
                 borderRadius: '10px',
                 padding: '10px 16px',
@@ -1470,6 +1573,35 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           )}
         </div>
       </div>
+
+      {/* Notification */}
+      {notification && (
+        <div style={{
+          position: 'fixed',
+          bottom: '30px',
+          right: '30px',
+          zIndex: 10000,
+          animation: 'slideUp 0.3s ease'
+        }}>
+          <div style={{
+            background: notification.type === 'success' ? '#10B981' : notification.type === 'warning' ? '#f59e0b' : '#047857',
+            color: 'white',
+            padding: '12px 20px',
+            borderRadius: '12px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            fontSize: '0.9rem',
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}>
+            {notification.type === 'success' && '✓'}
+            {notification.type === 'warning' && '⚠️'}
+            {notification.type === 'info' && 'ℹ️'}
+            {notification.message}
+          </div>
+        </div>
+      )}
 
       {/* Detail Modal */}
       {detailModal && (
@@ -1512,7 +1644,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   />
                 )}
                 <div style={{ padding: '24px' }}>
-                  <h2 style={{ margin: '0 0 12px 0', fontSize: '1.5rem', color: '#047857' }}>  {/* Dark Emerald */}
+                  <h2 style={{ margin: '0 0 12px 0', fontSize: '1.5rem', color: '#047857' }}>
                     {detailModal.title || detailModal.name?.split(',')[0]}
                   </h2>
                   <p style={{ margin: '0 0 16px 0', lineHeight: '1.6', color: '#475569' }}>
@@ -1528,7 +1660,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                         alignItems: 'center',
                         gap: '8px',
                         padding: '10px 20px',
-                        background: '#10B981',  // Emerald
+                        background: '#10B981',
                         color: 'white',
                         textDecoration: 'none',
                         borderRadius: '10px',
