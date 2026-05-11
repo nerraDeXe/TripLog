@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
+const passport = require('./config/passport');
 
 dotenv.config();
 
@@ -11,6 +12,9 @@ connectDB();
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// Initialize Passport
+app.use(passport.initialize());
 
 // Routes
 app.use('/api/auth', require('./routes/auth'));

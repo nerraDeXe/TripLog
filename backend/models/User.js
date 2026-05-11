@@ -8,7 +8,35 @@ const UserSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    required: true,
+    default: null, // Optional for OAuth users
+  },
+  googleId: {
+    type: String,
+    unique: true,
+    sparse: true, // Allows multiple users with no googleId
+  },
+  name: {
+    type: String,
+  },
+  profilePicture: {
+    type: String,
+  },
+  authMethod: {
+    type: String,
+    enum: ['email', 'google'],
+    default: 'email',
+  },
+  isEmailVerified: {
+    type: Boolean,
+    default: false,
+  },
+  verificationToken: {
+    type: String,
+    default: null,
+  },
+  verificationTokenExpiry: {
+    type: Date,
+    default: null,
   },
   createdAt: {
     type: Date,

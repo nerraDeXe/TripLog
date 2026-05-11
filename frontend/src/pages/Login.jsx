@@ -2,20 +2,23 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Compass } from 'lucide-react';
+import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoginMode, setIsLoginMode] = useState(true);
+  const [message, setMessage] = useState('');
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setMessage('');
 
     if (!isLoginMode) {
       const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
       if (!passwordRegex.test(password)) {
-        alert('Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.');
+        setMessage('Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.');
         return;
       }
     }
@@ -25,12 +28,39 @@ const Login = () => {
       const res = await axios.post(`http://localhost:5000${endpoint}`, { email, password });
       
       if (res.data.token) {
+        // Login successful
         localStorage.setItem('token', res.data.token);
+        navigate('/dashboard');
+      } else if (res.data.message && !isLoginMode) {
+        // Registration successful - redirect to verify email
+        setMessage(res.data.message);
+        setTimeout(() => {
+          navigate('/verify-email');
+        }, 2000);
+      }
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Authentication failed. Please try again.');
+    }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    try {
+      const response = await axios.post(
+        'http://localhost:5000/api/auth/google/callback',
+        { token: credentialResponse.credential }
+      );
+      
+      if (response.data.token) {
+        localStorage.setItem('token', response.data.token);
         navigate('/dashboard');
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Authentication failed. Please try again.');
+      setMessage(err.response?.data?.message || 'Google authentication failed. Please try again.');
     }
+  };
+
+  const handleGoogleError = () => {
+    setMessage('Google login failed. Please try again.');
   };
 
   return (
@@ -43,6 +73,21 @@ const Login = () => {
         <p style={{ marginBottom: '32px', color: 'var(--text-muted)' }}>
           {isLoginMode ? 'Login to start your journey' : 'Create an account to get started'}
         </p>
+        
+        {message && (
+          <div style={{
+            marginBottom: '20px',
+            padding: '12px',
+            backgroundColor: isLoginMode || message.includes('successfully') ? '#d4edda' : '#f8d7da',
+            color: isLoginMode || message.includes('successfully') ? '#155724' : '#721c24',
+            borderRadius: '4px',
+            fontSize: '0.9rem',
+            border: `1px solid ${isLoginMode || message.includes('successfully') ? '#c3e6cb' : '#f5c6cb'}`,
+          }}>
+            {message}
+          </div>
+        )}
+        
         <form onSubmit={handleSubmit}>
           <input 
             type="email" 
@@ -64,11 +109,29 @@ const Login = () => {
             {isLoginMode ? 'Explore Now' : 'Sign Up'}
           </button>
         </form>
+
+        <div style={{ margin: '24px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <hr style={{ flex: 1 }} />
+          <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>or</span>
+          <hr style={{ flex: 1 }} />
+        </div>
+
+        <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || ''}>
+          <GoogleLogin
+            onSuccess={handleGoogleSuccess}
+            onError={handleGoogleError}
+            locale="en"
+            text={isLoginMode ? 'signin_with' : 'signup_with'}
+          />
+        </GoogleOAuthProvider>
         
         <div style={{ marginTop: '24px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
           {isLoginMode ? "Don't have an account? " : "Already have an account? "}
           <span 
-            onClick={() => setIsLoginMode(!isLoginMode)}
+            onClick={() => {
+              setIsLoginMode(!isLoginMode);
+              setMessage('');
+            }}
             style={{ color: 'var(--primary-color)', cursor: 'pointer', fontWeight: 'bold' }}
           >
             {isLoginMode ? 'Sign up here' : 'Login here'}
