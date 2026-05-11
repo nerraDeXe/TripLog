@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, Info, Calendar, CheckCircle, Navigation, Heart, ArrowLeft, ArrowRight, Maximize2, Minimize2 } from 'lucide-react';
+import { MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, Info, Calendar, CheckCircle, Navigation, Heart, ArrowLeft, ArrowRight, Maximize2, Minimize2, Car, CloudRain, Sun, Cloud, Loader, Download, Moon, Coffee, Utensils, Camera, LocateFixed } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 
 const RecenterMap = ({ location }) => {
   const map = useMap();
   useEffect(() => {
-    if (location) {
-      map.flyTo(location, 13, { duration: 1.5 });
+    if (location && location.length === 2 && location[0] && location[1]) {
+      map.flyTo([location[0], location[1]], 13, { duration: 1.5 });
     }
   }, [location, map]);
   return null;
@@ -16,6 +18,7 @@ const RecenterMap = ({ location }) => {
 
 // Custom marker icons
 const createCustomIcon = (color, number = null) => {
+  if (typeof L === 'undefined' || !L.divIcon) return null;
   return L.divIcon({
     className: 'custom-marker',
     html: `<div style="
@@ -39,21 +42,89 @@ const createCustomIcon = (color, number = null) => {
   });
 };
 
+// Validate location helper
+const isValidLocation = (loc) => {
+  return loc && 
+         typeof loc.lat === 'number' && 
+         typeof loc.lon === 'number' && 
+         !isNaN(loc.lat) && 
+         !isNaN(loc.lon) &&
+         loc.lat >= -90 && 
+         loc.lat <= 90 && 
+         loc.lon >= -180 && 
+         loc.lon <= 180;
+};
+
 const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace }) => {
   const { formatDistance } = useSettings();
-  const [name, setName] = useState(trip?.name || '');
-  const [locations, setLocations] = useState(trip?.locations || []);
-  const [startDate, setStartDate] = useState(trip?.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : '');
-  const [endDate, setEndDate] = useState(trip?.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : '');
-  const [accommodations, setAccommodations] = useState(trip?.accommodations || []);
-  const [notes, setNotes] = useState(trip?.notes || '');
-  const [checklist, setChecklist] = useState(trip?.checklist || []);
-  const [itinerary, setItinerary] = useState(trip?.itinerary || []);
-  const [status, setStatus] = useState(trip?.status || 'Upcoming');
+  
+  // Load saved data from localStorage
+  const loadSavedData = () => {
+    try {
+      const savedTrip = localStorage.getItem('currentTrip');
+      if (savedTrip && !trip) {
+        const parsed = JSON.parse(savedTrip);
+        if (parsed.locations) {
+          parsed.locations = parsed.locations.filter(isValidLocation);
+        }
+        return parsed;
+      }
+    } catch (err) {
+      console.error('Error loading saved trip:', err);
+    }
+    return null;
+  };
+  
+  const savedData = loadSavedData();
+  
+  // Get valid initial location
+  const getValidInitialLocation = () => {
+    if (savedData?.locations?.length > 0 && isValidLocation(savedData.locations[0])) {
+      return [savedData.locations[0].lat, savedData.locations[0].lon];
+    }
+    if (trip?.locations?.length > 0 && isValidLocation(trip.locations[0])) {
+      return [trip.locations[0].lat, trip.locations[0].lon];
+    }
+    if (initialLocation && initialLocation.length === 2 && initialLocation[0] && initialLocation[1]) {
+      return initialLocation;
+    }
+    return [3.1390, 101.6869]; // Default to Kuala Lumpur
+  };
+  
+  const [name, setName] = useState(savedData?.name || trip?.name || '');
+  const [locations, setLocations] = useState(() => {
+    const locs = savedData?.locations || trip?.locations || [];
+    return locs.filter(isValidLocation);
+  });
+  const [startDate, setStartDate] = useState(savedData?.startDate || (trip?.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : ''));
+  const [endDate, setEndDate] = useState(savedData?.endDate || (trip?.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : ''));
+  const [accommodations, setAccommodations] = useState(() => {
+    const acc = savedData?.accommodations || trip?.accommodations || [];
+    return acc.filter(isValidLocation);
+  });
+  const [notes, setNotes] = useState(savedData?.notes || trip?.notes || '');
+  const [checklist, setChecklist] = useState(savedData?.checklist || trip?.checklist || []);
+  const [itinerary, setItinerary] = useState(savedData?.itinerary || trip?.itinerary || []);
+  const [status, setStatus] = useState(savedData?.status || trip?.status || 'Upcoming');
   const [activeTab, setActiveTab] = useState('locations');
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    const saved = localStorage.getItem('darkMode');
+    return saved ? JSON.parse(saved) : false;
+  });
+  const [isExporting, setIsExporting] = useState(false);
+  const [weatherData, setWeatherData] = useState({});
+  const [travelTimes, setTravelTimes] = useState({});
+  const [searchAlongRoute, setSearchAlongRoute] = useState(false);
+  const [routeBufferPlaces, setRouteBufferPlaces] = useState([]);
+  const [showTimelineView, setShowTimelineView] = useState(true);
+  const [restaurants, setRestaurants] = useState([]);
+  const [attractions, setAttractions] = useState([]);
+  const [userLocation, setUserLocation] = useState(null);
+  const [mapType, setMapType] = useState('default');
+  const [mapReady, setMapReady] = useState(false);
 
   // Autosave state
   const [draftId, setDraftId] = useState(trip?._id || null);
@@ -63,63 +134,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const autosaveTimerRef = useRef(null);
   const saveLockRef = useRef(false);
 
-  // Mark form dirty when key fields change
-  useEffect(() => {
-    setDirty(true);
-  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status]);
-
-  // Autosave (debounced)
-  useEffect(() => {
-    if (!dirty) return;
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    autosaveTimerRef.current = setTimeout(() => {
-      (async () => {
-        if (saveLockRef.current) return;
-        saveLockRef.current = true;
-        setIsSaving(true);
-        const token = localStorage.getItem('token');
-        if (!token) { setIsSaving(false); saveLockRef.current = false; return; }
-        const tripData = { name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status };
-        try {
-          if (!draftId) {
-            const res = await fetch('http://localhost:5000/api/trips', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-              body: JSON.stringify({ ...tripData, status: 'Draft' })
-            });
-            if (res.ok) {
-              const data = await res.json();
-              setDraftId(data._id || data.id);
-              setLastSaved(new Date());
-            }
-          } else {
-            await fetch(`http://localhost:5000/api/trips/${draftId}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-              body: JSON.stringify(tripData)
-            });
-            setLastSaved(new Date());
-          }
-          setDirty(false);
-        } catch (err) {
-          console.error('Autosave error', err);
-        } finally {
-          setIsSaving(false);
-          saveLockRef.current = false;
-        }
-      })();
-    }, 30000);
-
-    return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    };
-  }, [dirty]);
-  
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [mapCenter, setMapCenter] = useState(initialLocation || [51.505, -0.09]);
+  const [mapCenter, setMapCenter] = useState(getValidInitialLocation);
   const searchTimerRef = useRef(null);
   const itinTimerRefs = useRef({});
   
@@ -140,13 +159,14 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   // Hotels state
   const [hotelResults, setHotelResults] = useState([]);
   const [searchingHotels, setSearchingHotels] = useState(false);
+  const [hotelLoading, setHotelLoading] = useState(false);
 
   // Detail modal state
   const [detailModal, setDetailModal] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   // Favorites state
-  const [favorites, setFavorites] = useState(trip?.favorites || []);
+  const [favorites, setFavorites] = useState(savedData?.favorites || trip?.favorites || []);
   const [showPackingTemplates, setShowPackingTemplates] = useState(false);
   const [packingTemplates, setPackingTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
@@ -154,16 +174,228 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [calculatingDistance, setCalculatingDistance] = useState(null);
   const [routeGeometries, setRouteGeometries] = useState({});
   const [showRouteOnMap, setShowRouteOnMap] = useState(false);
+  const [weatherLoading, setWeatherLoading] = useState(false);
 
-  // Show notification function
+  // Helper functions that were missing
+  const updateItinSearch = (idx, query) => {
+    setItinSearchQuery({ ...itinSearchQuery, [idx]: query });
+    if (itinTimerRefs.current[idx]) clearTimeout(itinTimerRefs.current[idx]);
+    
+    itinTimerRefs.current[idx] = setTimeout(async () => {
+      if (!query || query.length < 2) {
+        setItinSearchResults({ ...itinSearchResults, [idx]: [] });
+        return;
+      }
+      setItinSearchLoading({ ...itinSearchLoading, [idx]: true });
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5`);
+        const data = await res.json();
+        setItinSearchResults({ ...itinSearchResults, [idx]: data });
+      } catch (err) {
+        console.error("Itinerary search error:", err);
+      } finally {
+        setItinSearchLoading({ ...itinSearchLoading, [idx]: false });
+      }
+    }, 400);
+  };
+
+  const addItinPlace = (idx, place) => {
+    const newItin = [...itinerary];
+    if (!newItin[idx].places) newItin[idx].places = [];
+    newItin[idx].places.push({
+      name: place.display_name,
+      lat: parseFloat(place.lat),
+      lon: parseFloat(place.lon)
+    });
+    setItinerary(newItin);
+    setItinSearchQuery({ ...itinSearchQuery, [idx]: '' });
+    setItinSearchResults({ ...itinSearchResults, [idx]: [] });
+  };
+
+  const applyPackingTemplate = (templateId) => {
+    const template = packingTemplates.find(t => t.id === templateId);
+    if (template && template.items) {
+      const newItems = template.items.map(item => ({ name: item, checked: false }));
+      setChecklist([...checklist, ...newItems]);
+    }
+    setShowPackingTemplates(false);
+    showNotification(`✓ Added ${template?.items?.length || 0} items from template`);
+  };
+
+  // Save to localStorage
+  useEffect(() => {
+    const saveToLocalStorage = () => {
+      const tripData = {
+        name,
+        locations: locations.filter(isValidLocation),
+        startDate,
+        endDate,
+        accommodations: accommodations.filter(isValidLocation),
+        notes,
+        checklist,
+        itinerary,
+        status,
+        favorites
+      };
+      localStorage.setItem('currentTrip', JSON.stringify(tripData));
+    };
+    saveToLocalStorage();
+  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites]);
+
+  useEffect(() => {
+    localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
+  }, [isDarkMode]);
+
+  // Check if map is ready
+  useEffect(() => {
+    const checkLeaflet = () => {
+      if (typeof L !== 'undefined' && window.L && L.divIcon) {
+        setMapReady(true);
+      } else {
+        setTimeout(checkLeaflet, 100);
+      }
+    };
+    checkLeaflet();
+  }, []);
+
+  // Fetch weather for locations
+  useEffect(() => {
+    const fetchWeather = async () => {
+      const validLocations = locations.filter(isValidLocation);
+      if (validLocations.length === 0) return;
+      setWeatherLoading(true);
+      const weatherResults = {};
+      
+      for (const loc of validLocations) {
+        try {
+          const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min`);
+          const data = await res.json();
+          
+          const getWeatherIcon = (code) => {
+            if (code === 0) return { icon: Sun, label: 'Clear sky', color: '#fbbf24' };
+            if (code <= 3) return { icon: Cloud, label: 'Partly cloudy', color: '#94a3b8' };
+            if (code >= 51 && code <= 67) return { icon: CloudRain, label: 'Rainy', color: '#60a5fa' };
+            return { icon: Cloud, label: 'Cloudy', color: '#94a3b8' };
+          };
+          
+          const weather = getWeatherIcon(data.current?.weather_code || 0);
+          weatherResults[loc.name] = {
+            temp: data.current?.temperature_2m,
+            condition: weather.label,
+            icon: weather.icon,
+            color: weather.color
+          };
+        } catch (err) {
+          console.error('Weather fetch error:', err);
+        }
+      }
+      
+      setWeatherData(weatherResults);
+      setWeatherLoading(false);
+    };
+    
+    fetchWeather();
+  }, [locations]);
+
+  // Calculate travel times
+  useEffect(() => {
+    const calculateTravelTimes = async () => {
+      const validLocations = locations.filter(isValidLocation);
+      if (validLocations.length < 2) return;
+      const times = {};
+      
+      for (let i = 0; i < validLocations.length - 1; i++) {
+        const from = validLocations[i];
+        const to = validLocations[i + 1];
+        try {
+          const res = await fetch(`http://localhost:5000/api/trips/distance/calculate?fromLat=${from.lat}&fromLon=${from.lon}&toLat=${to.lat}&toLon=${to.lon}`);
+          const data = await res.json();
+          times[`${i}-${i+1}`] = {
+            duration: data.distance?.estimatedDrivingTime || 'N/A',
+            km: data.distance?.km
+          };
+        } catch (err) {
+          console.error('Travel time error:', err);
+        }
+      }
+      
+      setTravelTimes(times);
+    };
+    
+    calculateTravelTimes();
+  }, [locations]);
+
+  // Fetch restaurants and attractions
+  useEffect(() => {
+    const fetchAdditionalPlaces = async () => {
+      const validLocations = locations.filter(isValidLocation);
+      if (validLocations.length === 0) return;
+      
+      const allRestaurants = [];
+      const allAttractions = [];
+      
+      for (const loc of validLocations.slice(0, 3)) {
+        try {
+          const restaurantsRes = await fetch(`http://localhost:5000/api/places?lat=${loc.lat}&lon=${loc.lon}&query=restaurant&radius=1000`);
+          const restaurantsData = await restaurantsRes.json();
+          if (restaurantsData && !restaurantsData.error && Array.isArray(restaurantsData)) {
+            const validRestaurants = restaurantsData.filter(p => p.lat && p.lon).slice(0, 3);
+            allRestaurants.push(...validRestaurants);
+          }
+          
+          const attractionsRes = await fetch(`http://localhost:5000/api/places?lat=${loc.lat}&lon=${loc.lon}&query=attraction&radius=1000`);
+          const attractionsData = await attractionsRes.json();
+          if (attractionsData && !attractionsData.error && Array.isArray(attractionsData)) {
+            const validAttractions = attractionsData.filter(p => p.lat && p.lon).slice(0, 3);
+            allAttractions.push(...validAttractions);
+          }
+        } catch (err) {
+          console.error('Fetch additional places error:', err);
+        }
+      }
+      
+      setRestaurants(allRestaurants.slice(0, 8));
+      setAttractions(allAttractions.slice(0, 8));
+    };
+    
+    fetchAdditionalPlaces();
+  }, [locations]);
+
+  const fetchAlongRoute = async () => {
+    if (locations.length < 2 || !routeGeometries) return;
+    setHotelLoading(true);
+    try {
+      const allPlaces = [];
+      const routePoints = Object.values(routeGeometries).flat();
+      
+      for (const point of routePoints.slice(0, 10)) {
+        const res = await fetch(`http://localhost:5000/api/places?lat=${point[0]}&lon=${point[1]}&radius=500`);
+        const data = await res.json();
+        if (data && !data.error && Array.isArray(data)) {
+          allPlaces.push(...data.slice(0, 3));
+        }
+      }
+      
+      const uniquePlaces = Array.from(new Map(allPlaces.map(p => [p.name, p])).values());
+      setRouteBufferPlaces(uniquePlaces.slice(0, 15));
+    } catch (err) {
+      console.error('Route search error:', err);
+    } finally {
+      setHotelLoading(false);
+    }
+  };
+  
   const showNotification = (message, type = 'success') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 3000);
   };
 
-  // Add location from marker click
   const addLocationFromMarker = (place) => {
-    // Check if location already exists
+    if (!place || !place.lat || !place.lon) {
+      showNotification('Invalid location data', 'error');
+      return;
+    }
+    
     const exists = locations.some(loc => 
       Math.abs(loc.lat - place.lat) < 0.0001 && Math.abs(loc.lon - place.lon) < 0.0001
     );
@@ -183,6 +415,40 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     showNotification(`✓ Added "${newLoc.name.split(',')[0]}" to destinations`);
   };
 
+  const exportToPDF = async () => {
+    setIsExporting(true);
+    try {
+      const element = document.getElementById('trip-content');
+      if (!element) throw new Error('Content element not found');
+      const canvas = await html2canvas(element, { scale: 2 });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const imgWidth = 210;
+      const pageHeight = 295;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      let heightLeft = imgHeight;
+      let position = 0;
+      
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+      
+      while (heightLeft >= 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+      
+      pdf.save(`${name || 'trip'}-itinerary.pdf`);
+      showNotification('✓ PDF exported successfully!');
+    } catch (err) {
+      console.error('PDF export error:', err);
+      showNotification('Failed to export PDF', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const openDetailModal = async (place) => {
     setDetailLoading(true);
     setDetailModal({ name: place.name, loading: true });
@@ -199,25 +465,21 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   };
 
-  useEffect(() => {
-    if (selectedNearbyPlace && selectedNearbyPlace.lat && selectedNearbyPlace.lon) {
-      setMapCenter([selectedNearbyPlace.lat, selectedNearbyPlace.lon]);
-    }
-  }, [selectedNearbyPlace]);
-
   const fetchExplorePlaces = (offset = 0, append = false) => {
-    if (locations.length === 0) return;
-    const lastLoc = locations[locations.length - 1];
+    const validLocations = locations.filter(isValidLocation);
+    if (validLocations.length === 0) return;
+    const lastLoc = validLocations[validLocations.length - 1];
     if (!lastLoc.lat || !lastLoc.lon) return;
     setExploreLoading(true);
     fetch(`http://localhost:5000/api/places?lat=${lastLoc.lat}&lon=${lastLoc.lon}&radius=${exploreRange}&offset=${offset}`)
       .then(res => res.json())
       .then(data => {
-        if (!data.error) {
+        if (!data.error && Array.isArray(data)) {
           let filteredData = data;
           if (exploreCategory !== 'all') {
             filteredData = data.filter(p => p.category?.toLowerCase().includes(exploreCategory.toLowerCase()));
           }
+          filteredData = filteredData.filter(p => p.lat && p.lon);
           if (append) {
             setLocalExplorePlaces(prev => [...prev, ...filteredData]);
           } else {
@@ -236,7 +498,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     fetchExplorePlaces(0, false);
   }, [locations, exploreRange, exploreCategory]);
 
-  // Calculate itinerary days when dates change
   useEffect(() => {
     if (startDate && endDate) {
       const start = new Date(startDate);
@@ -263,7 +524,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   }, [startDate, endDate]);
 
-  // Load packing templates on mount
   useEffect(() => {
     fetch('http://localhost:5000/api/packing-templates')
       .then(res => res.json())
@@ -335,37 +595,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     showNotification(`✓ Added "${newLoc.name.split(',')[0]}" to destinations`);
   };
 
-  const handleItinPlaceSearch = async (dayIdx, query) => {
-    const q = query || itinSearchQuery[dayIdx];
-    if (!q || q.length < 2) { setItinSearchResults(prev => ({ ...prev, [dayIdx]: [] })); return; }
-    setItinSearchLoading(prev => ({ ...prev, [dayIdx]: true }));
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=5&addressdetails=1`);
-      const data = await res.json();
-      setItinSearchResults(prev => ({ ...prev, [dayIdx]: data }));
-    } catch (err) {
-      console.error("Itin Search Error", err);
-    } finally {
-      setItinSearchLoading(prev => ({ ...prev, [dayIdx]: false }));
-    }
-  };
-
-  const updateItinSearch = (dayIdx, value) => {
-    setItinSearchQuery(prev => ({ ...prev, [dayIdx]: value }));
-    if (itinTimerRefs.current[dayIdx]) clearTimeout(itinTimerRefs.current[dayIdx]);
-    if (!value || value.length < 2) { setItinSearchResults(prev => ({ ...prev, [dayIdx]: [] })); return; }
-    itinTimerRefs.current[dayIdx] = setTimeout(() => handleItinPlaceSearch(dayIdx, value), 400);
-  };
-
-  const addItinPlace = (dayIdx, loc) => {
-    const newItin = [...itinerary];
-    if (!newItin[dayIdx].places) newItin[dayIdx].places = [];
-    newItin[dayIdx].places.push({ name: loc.display_name, lat: parseFloat(loc.lat), lon: parseFloat(loc.lon) });
-    setItinerary(newItin);
-    setItinSearchResults(prev => ({ ...prev, [dayIdx]: [] }));
-    setItinSearchQuery(prev => ({ ...prev, [dayIdx]: '' }));
-  };
-
   const removeLocation = (index) => {
     const newLocs = [...locations];
     const removed = newLocs.splice(index, 1);
@@ -391,29 +620,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   };
 
-  const removeFavorite = (placeId) => {
-    setFavorites(favorites.filter(f => f.placeId !== placeId));
-  };
-
-  const applyPackingTemplate = async (templateId) => {
-    try {
-      const res = await fetch(`http://localhost:5000/api/packing-templates/${templateId}`);
-      const data = await res.json();
-      const newChecklist = data.categories.flatMap(cat => 
-        cat.items.map(item => ({ name: item, checked: false, category: cat.category }))
-      );
-      setChecklist(newChecklist);
-      setSelectedTemplate(templateId);
-      setShowPackingTemplates(false);
-    } catch (err) {
-      console.error('Failed to load template items', err);
-    }
-  };
-
   const handleHotelSearch = async () => {
-    if (locations.length === 0) return showNotification("Please add at least one location first to find hotels nearby.", 'warning');
+    const validLocations = locations.filter(isValidLocation);
+    if (validLocations.length === 0) return showNotification("Please add at least one location first to find hotels nearby.", 'warning');
     setSearchingHotels(true);
-    const primaryLoc = locations[0];
+    const primaryLoc = validLocations[0];
     try {
       const res = await fetch(`http://localhost:5000/api/places?lat=${primaryLoc.lat}&lon=${primaryLoc.lon}&query=hotel`);
       const data = await res.json();
@@ -426,6 +637,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   };
 
   const addHotel = (hotel) => {
+    if (!hotel.lat || !hotel.lon) return;
     setAccommodations([...accommodations, { name: hotel.name, address: hotel.address, fsq_id: hotel.fsq_id, lat: hotel.lat, lon: hotel.lon }]);
     setHotelResults([]);
     showNotification(`🏨 Added "${hotel.name}" to accommodations`);
@@ -444,7 +656,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
       return;
     }
     const tripData = {
-      name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites
+      name, locations: locations.filter(isValidLocation), startDate, endDate, accommodations: accommodations.filter(isValidLocation), notes, checklist, itinerary, status, favorites
     };
     onSave(tripData);
     showNotification(`✓ Trip "${name}" saved successfully!`);
@@ -456,6 +668,18 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     return (completed / checklist.length) * 100;
   };
 
+  const getMapUrl = () => {
+    if (mapType === 'satellite') {
+      return "https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}";
+    } else if (mapType === 'terrain') {
+      return "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png";
+    } else if (isDarkMode) {
+      return "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+    } else {
+      return "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+    }
+  };
+
   const tabs = [
     { id: 'locations', label: '📍 Places', icon: MapPin },
     { id: 'itinerary', label: '📅 Itinerary', icon: Calendar },
@@ -464,17 +688,36 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     { id: 'notes', label: '📝 Notes', icon: Info },
   ];
 
+  // Loading state
+  if (!mapReady) {
+    return (
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        height: '100vh',
+        background: isDarkMode ? '#0f172a' : '#047857'
+      }}>
+        <div style={{ textAlign: 'center', color: 'white' }}>
+          <div style={{ width: '48px', height: '48px', border: '3px solid white', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }} />
+          <p>Loading map...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ 
       display: 'flex', 
       height: '100vh', 
       overflow: 'hidden',
-      background: '#047857'
+      background: isDarkMode ? '#0f172a' : '#047857'
     }}>
       {/* Sidebar */}
       <div style={{
-        width: sidebarCollapsed ? '60px' : '420px',
-        backgroundColor: 'white',
+        width: sidebarCollapsed ? '60px' : '480px',
+        backgroundColor: isDarkMode ? '#1e293b' : 'white',
+        color: isDarkMode ? '#e2e8f0' : '#1e293b',
         boxShadow: '0 0 40px rgba(0,0,0,0.1)',
         transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         display: 'flex',
@@ -492,7 +735,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             transform: 'translateY(-50%)',
             width: '24px',
             height: '48px',
-            backgroundColor: 'white',
+            backgroundColor: isDarkMode ? '#334155' : 'white',
             border: 'none',
             borderRadius: '12px 0 0 12px',
             boxShadow: '-2px 0 8px rgba(0,0,0,0.1)',
@@ -501,10 +744,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 20,
-            transition: 'all 0.2s'
+            transition: 'all 0.2s',
+            color: isDarkMode ? '#e2e8f0' : '#047857'
           }}
-          onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-50%) scale(1.05)'}
-          onMouseLeave={e => e.currentTarget.style.transform = 'translateY(-50%)'}
         >
           {sidebarCollapsed ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
         </button>
@@ -514,15 +756,51 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             {/* Header */}
             <div style={{
               padding: '24px',
-              borderBottom: '1px solid #e2e8f0',
-              background: '#047857',
+              borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+              background: isDarkMode ? '#0f172a' : '#047857',
               color: 'white'
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
                 <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 600 }}>
                   {trip ? '✏️ Edit Trip' : '✨ Create New Trip'}
                 </h2>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button 
+                    onClick={() => setIsDarkMode(!isDarkMode)}
+                    style={{
+                      background: 'rgba(255,255,255,0.2)',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '8px',
+                      color: 'white',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                    title="Toggle Dark Mode"
+                  >
+                    {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+                  </button>
+                  <button 
+                    onClick={exportToPDF}
+                    disabled={isExporting}
+                    style={{
+                      background: 'rgba(255,255,255,0.2)',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      color: 'white',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    {isExporting ? <Loader size={16} className="spin" /> : <Download size={16} />}
+                    PDF
+                  </button>
                   <button 
                     onClick={onCancel}
                     style={{
@@ -535,10 +813,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       display: 'flex',
                       alignItems: 'center',
                       gap: '6px',
-                      fontSize: '0.9rem',
-                      transition: 'all 0.2s'
+                      fontSize: '0.9rem'
                     }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.3)'}
                   >
                     <X size={16} /> Cancel
                   </button>
@@ -555,10 +831,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       alignItems: 'center',
                       gap: '6px',
                       fontWeight: 600,
-                      fontSize: '0.9rem',
-                      transition: 'all 0.2s'
+                      fontSize: '0.9rem'
                     }}
-                    onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-2px)'}
                   >
                     <Save size={16} /> Save
                   </button>
@@ -580,8 +854,57 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               </div>
             </div>
 
+            {/* Timeline View Toggle */}
+            <div style={{ 
+              padding: '12px 16px', 
+              borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+              display: 'flex',
+              gap: '8px',
+              background: isDarkMode ? '#1e293b' : 'white'
+            }}>
+              <button
+                onClick={() => setShowTimelineView(true)}
+                style={{
+                  flex: 1,
+                  padding: '8px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: showTimelineView ? '#10B981' : 'transparent',
+                  color: showTimelineView ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+                  cursor: 'pointer',
+                  fontWeight: 500,
+                  fontSize: '0.85rem'
+                }}
+              >
+                📍 Timeline View
+              </button>
+              <button
+                onClick={() => setShowTimelineView(false)}
+                style={{
+                  flex: 1,
+                  padding: '8px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: !showTimelineView ? '#10B981' : 'transparent',
+                  color: !showTimelineView ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+                  cursor: 'pointer',
+                  fontWeight: 500,
+                  fontSize: '0.85rem'
+                }}
+              >
+                📋 List View
+              </button>
+            </div>
+
             {/* Tabs */}
-            <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', padding: '0 16px', gap: '4px', overflowX: 'auto' }}>
+            <div style={{ 
+              display: 'flex', 
+              borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, 
+              padding: '0 16px', 
+              gap: '4px', 
+              overflowX: 'auto',
+              background: isDarkMode ? '#1e293b' : 'white'
+            }}>
               {tabs.map(tab => {
                 const Icon = tab.icon;
                 return (
@@ -593,14 +916,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       background: 'none',
                       border: 'none',
                       borderBottom: activeTab === tab.id ? '2px solid #10B981' : '2px solid transparent',
-                      color: activeTab === tab.id ? '#047857' : '#64748b',
+                      color: activeTab === tab.id ? '#10B981' : (isDarkMode ? '#94a3b8' : '#64748b'),
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px',
                       fontSize: '0.9rem',
-                      fontWeight: activeTab === tab.id ? 600 : 400,
-                      transition: 'all 0.2s'
+                      fontWeight: activeTab === tab.id ? 600 : 400
                     }}
                   >
                     <Icon size={18} />
@@ -611,9 +933,15 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             </div>
 
             {/* Content Area */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
-              {/* Basic Info Section - Always visible */}
-              <div style={{ marginBottom: '24px', background: '#f8fafc', borderRadius: '12px', padding: '16px' }}>
+            <div id="trip-content" style={{ flex: 1, overflowY: 'auto', padding: '20px', background: isDarkMode ? '#0f172a' : '#f8fafc' }}>
+              {/* Basic Info Section */}
+              <div style={{ 
+                marginBottom: '24px', 
+                background: isDarkMode ? '#1e293b' : 'white', 
+                borderRadius: '12px', 
+                padding: '16px',
+                border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
+              }}>
                 <input
                   type="text"
                   value={name}
@@ -622,39 +950,63 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   style={{
                     width: '100%',
                     padding: '12px',
-                    border: '1px solid #e2e8f0',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                     borderRadius: '8px',
                     fontSize: '1rem',
                     fontWeight: 500,
-                    marginBottom: '12px'
+                    marginBottom: '12px',
+                    background: isDarkMode ? '#0f172a' : 'white',
+                    color: isDarkMode ? '#e2e8f0' : '#1e293b'
                   }}
                 />
                 <div style={{ display: 'flex', gap: '12px' }}>
                   <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '4px', display: 'block' }}>Start Date</label>
+                    <label style={{ fontSize: '0.75rem', color: isDarkMode ? '#94a3b8' : '#64748b', marginBottom: '4px', display: 'block' }}>Start Date</label>
                     <input
                       type="date"
                       value={startDate}
                       onChange={e => setStartDate(e.target.value)}
-                      style={{ width: '100%', padding: '8px', border: '1px solid #e2e8f0', borderRadius: '6px' }}
+                      style={{ 
+                        width: '100%', 
+                        padding: '8px', 
+                        border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, 
+                        borderRadius: '6px',
+                        background: isDarkMode ? '#0f172a' : 'white',
+                        color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                      }}
                     />
                   </div>
                   <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '4px', display: 'block' }}>End Date</label>
+                    <label style={{ fontSize: '0.75rem', color: isDarkMode ? '#94a3b8' : '#64748b', marginBottom: '4px', display: 'block' }}>End Date</label>
                     <input
                       type="date"
                       value={endDate}
                       onChange={e => setEndDate(e.target.value)}
                       min={startDate}
                       disabled={!startDate}
-                      style={{ width: '100%', padding: '8px', border: '1px solid #e2e8f0', borderRadius: '6px' }}
+                      style={{ 
+                        width: '100%', 
+                        padding: '8px', 
+                        border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, 
+                        borderRadius: '6px',
+                        background: isDarkMode ? '#0f172a' : 'white',
+                        color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                      }}
                     />
                   </div>
                 </div>
                 <select
                   value={status}
                   onChange={e => setStatus(e.target.value)}
-                  style={{ width: '100%', marginTop: '12px', padding: '8px', border: '1px solid #e2e8f0', borderRadius: '6px' }}
+                  style={{ 
+                    width: '100%', 
+                    marginTop: '12px', 
+                    padding: '8px', 
+                    border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, 
+                    borderRadius: '6px',
+                    background: isDarkMode ? '#0f172a' : 'white',
+                    color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                  }}
                 >
                   <option value="Upcoming">🚀 Upcoming</option>
                   <option value="Completed">✅ Completed</option>
@@ -662,7 +1014,96 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </select>
               </div>
 
-              {/* Tab Content */}
+              {/* Timeline View */}
+              {showTimelineView && locations.length > 0 && (
+                <div style={{ marginBottom: '24px', position: 'relative' }}>
+                  <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '16px', color: isDarkMode ? '#e2e8f0' : '#1e293b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Navigation size={18} /> Smart Timeline
+                  </h3>
+                  <div style={{ position: 'relative', paddingLeft: '30px' }}>
+                    <div style={{
+                      position: 'absolute',
+                      left: '15px',
+                      top: '20px',
+                      bottom: '20px',
+                      width: '2px',
+                      background: '#10B981',
+                      opacity: 0.3
+                    }} />
+                    
+                    {locations.map((loc, idx) => (
+                      <div key={idx} style={{ marginBottom: idx < locations.length - 1 ? '24px' : '0', position: 'relative' }}>
+                        <div style={{
+                          position: 'absolute',
+                          left: '-22px',
+                          top: '8px',
+                          width: '12px',
+                          height: '12px',
+                          borderRadius: '50%',
+                          background: '#10B981',
+                          border: `2px solid ${isDarkMode ? '#1e293b' : 'white'}`,
+                          zIndex: 1
+                        }} />
+                        
+                        <div style={{
+                          background: isDarkMode ? '#1e293b' : 'white',
+                          borderRadius: '12px',
+                          padding: '16px',
+                          border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <div style={{
+                                width: '32px',
+                                height: '32px',
+                                background: '#10B981',
+                                borderRadius: '8px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontWeight: 'bold'
+                              }}>
+                                {idx + 1}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 600 }}>{loc.name?.split(',')[0] || loc.name}</div>
+                                <div style={{ fontSize: '0.7rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>{loc.name}</div>
+                              </div>
+                            </div>
+                            
+                            {weatherData[loc.name] && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px', background: isDarkMode ? '#0f172a' : '#f1f5f9', borderRadius: '8px' }}>
+                                {React.createElement(weatherData[loc.name].icon, { size: 14, color: weatherData[loc.name].color })}
+                                <span style={{ fontSize: '0.75rem' }}>{weatherData[loc.name].temp}°C</span>
+                              </div>
+                            )}
+                          </div>
+                          
+                          {idx < locations.length - 1 && travelTimes[`${idx}-${idx+1}`] && (
+                            <div style={{
+                              marginTop: '12px',
+                              paddingTop: '12px',
+                              borderTop: `1px dashed ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              fontSize: '0.75rem',
+                              color: '#10B981'
+                            }}>
+                              <Car size={14} />
+                              <span>🚗 {travelTimes[`${idx}-${idx+1}`].duration} • {formatDistance(travelTimes[`${idx}-${idx+1}`].km)}</span>
+                              <span>→ {locations[idx + 1].name?.split(',')[0]}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Locations Tab */}
               {activeTab === 'locations' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                   {/* Search */}
@@ -670,8 +1111,15 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     <div style={{ position: 'relative' }}>
                       <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                       <input
-                        className="input-field"
-                        style={{ paddingLeft: '36px' }}
+                        style={{ 
+                          paddingLeft: '36px',
+                          width: '100%',
+                          padding: '12px',
+                          border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+                          borderRadius: '8px',
+                          background: isDarkMode ? '#1e293b' : 'white',
+                          color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                        }}
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
                         placeholder="Search for cities, landmarks, or addresses..."
@@ -688,8 +1136,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                         top: '100%',
                         left: 0,
                         right: 0,
-                        background: 'white',
-                        border: '1px solid #e2e8f0',
+                        background: isDarkMode ? '#1e293b' : 'white',
+                        border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                         borderRadius: '8px',
                         marginTop: '4px',
                         maxHeight: '300px',
@@ -703,28 +1151,62 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             onClick={() => addLocation(result)}
                             style={{
                               padding: '12px',
-                              borderBottom: '1px solid #f1f5f9',
+                              borderBottom: `1px solid ${isDarkMode ? '#334155' : '#f1f5f9'}`,
                               cursor: 'pointer',
-                              transition: 'background 0.15s'
+                              transition: 'background 0.15s',
+                              color: isDarkMode ? '#e2e8f0' : '#1e293b'
                             }}
-                            onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'white'}
+                            onMouseEnter={e => e.currentTarget.style.background = isDarkMode ? '#334155' : '#D1FAE5'}
+                            onMouseLeave={e => e.currentTarget.style.background = isDarkMode ? '#1e293b' : 'white'}
                           >
                             <div style={{ fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{result.display_name}</div>
+                            <div style={{ fontSize: '0.75rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>{result.display_name}</div>
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
 
+                  {/* Quick category filters */}
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {[
+                      { icon: Coffee, label: 'Cafes', category: 'cafe' },
+                      { icon: Utensils, label: 'Restaurants', category: 'restaurant' },
+                      { icon: Camera, label: 'Attractions', category: 'attraction' },
+                      { icon: Hotel, label: 'Hotels', category: 'hotel' }
+                    ].map(filter => (
+                      <button
+                        key={filter.label}
+                        onClick={() => {
+                          setExploreCategory(filter.category);
+                          setActiveTab('locations');
+                        }}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '20px',
+                          border: `1px solid ${exploreCategory === filter.category ? '#10B981' : (isDarkMode ? '#334155' : '#e2e8f0')}`,
+                          background: exploreCategory === filter.category ? '#10B981' : 'transparent',
+                          color: exploreCategory === filter.category ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+                          cursor: 'pointer',
+                          fontSize: '0.75rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <filter.icon size={12} />
+                        {filter.label}
+                      </button>
+                    ))}
+                  </div>
+
                   {/* Locations List */}
                   <div>
-                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px', color: '#1e293b' }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>
                       📍 Destinations ({locations.length})
                     </h3>
                     {locations.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                      <div style={{ textAlign: 'center', padding: '40px', color: isDarkMode ? '#64748b' : '#94a3b8' }}>
                         <MapPin size={48} strokeWidth={1} />
                         <p style={{ marginTop: '12px' }}>No destinations added yet.<br />Search above or click on map pins to add places.</p>
                       </div>
@@ -738,9 +1220,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '12px',
-                              background: '#f8fafc',
+                              background: isDarkMode ? '#1e293b' : '#f8fafc',
                               borderRadius: '8px',
-                              transition: 'all 0.2s'
+                              border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
                             }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
@@ -759,8 +1241,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                                 {idx + 1}
                               </div>
                               <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>{loc.name.split(',')[0]}</div>
-                                <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{loc.name}</div>
+                                <div style={{ fontWeight: 500, fontSize: '0.9rem', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>{loc.name?.split(',')[0] || loc.name}</div>
+                                <div style={{ fontSize: '0.7rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>{loc.name}</div>
                               </div>
                             </div>
                             <div style={{ display: 'flex', gap: '8px' }}>
@@ -792,7 +1274,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   {/* Distance Card */}
                   {locations.length > 1 && (
                     <div style={{
-                      background: '#047857',
+                      background: isDarkMode ? '#1e293b' : '#047857',
                       borderRadius: '12px',
                       padding: '16px',
                       color: 'white'
@@ -804,9 +1286,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
                         {locations.map((loc, i) => i < locations.length - 1 && (
                           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem' }}>
-                            <span>{loc.name.split(',')[0]}</span>
+                            <span>{loc.name?.split(',')[0]}</span>
                             <span>→</span>
-                            <span>{locations[i + 1].name.split(',')[0]}</span>
+                            <span>{locations[i + 1].name?.split(',')[0]}</span>
                             <span style={{ marginLeft: 'auto', fontWeight: 600 }}>
                               {distanceData[`${i}-${i+1}`] ? formatDistance(distanceData[`${i}-${i+1}`].km) : '--'}
                             </span>
@@ -842,27 +1324,29 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </div>
               )}
 
+              {/* Itinerary Tab */}
               {activeTab === 'itinerary' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {itinerary.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
+                    <div style={{ textAlign: 'center', padding: '60px 20px', color: isDarkMode ? '#64748b' : '#94a3b8' }}>
                       <Calendar size={48} strokeWidth={1} />
                       <p style={{ marginTop: '12px' }}>Set start and end dates to create your itinerary.</p>
                     </div>
                   ) : (
                     itinerary.map((day, idx) => (
                       <details key={idx} open={idx === 0} style={{
-                        background: '#f8fafc',
+                        background: isDarkMode ? '#1e293b' : '#f8fafc',
                         borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
+                        border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                         overflow: 'hidden'
                       }}>
                         <summary style={{
                           padding: '16px',
                           fontWeight: 600,
                           cursor: 'pointer',
-                          background: 'white',
-                          borderBottom: '1px solid #e2e8f0'
+                          background: isDarkMode ? '#0f172a' : 'white',
+                          borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
+                          color: isDarkMode ? '#e2e8f0' : '#1e293b'
                         }}>
                           Day {day.day} - {new Date(day.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                         </summary>
@@ -878,28 +1362,30 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             style={{
                               width: '100%',
                               padding: '12px',
-                              border: '1px solid #e2e8f0',
+                              border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                               borderRadius: '8px',
                               marginBottom: '16px',
                               minHeight: '80px',
-                              resize: 'vertical'
+                              resize: 'vertical',
+                              background: isDarkMode ? '#0f172a' : 'white',
+                              color: isDarkMode ? '#e2e8f0' : '#1e293b'
                             }}
                           />
                           
                           <div style={{ marginBottom: '12px' }}>
-                            <div style={{ fontWeight: 500, marginBottom: '8px', fontSize: '0.85rem' }}>Places to visit:</div>
+                            <div style={{ fontWeight: 500, marginBottom: '8px', fontSize: '0.85rem', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>Places to visit:</div>
                             {day.places?.map((place, pIdx) => (
                               <div key={pIdx} style={{
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
                                 padding: '8px',
-                                background: 'white',
+                                background: isDarkMode ? '#0f172a' : 'white',
                                 borderRadius: '6px',
                                 marginBottom: '6px',
-                                border: '1px solid #e2e8f0'
+                                border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
                               }}>
-                                <span style={{ fontSize: '0.85rem' }}>{place.name.split(',')[0]}</span>
+                                <span style={{ fontSize: '0.85rem', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>{place.name?.split(',')[0] || place.name}</span>
                                 <button
                                   onClick={() => {
                                     const newItin = [...itinerary];
@@ -914,7 +1400,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                             ))}
                           </div>
 
-                          {/* Place Search */}
                           <div style={{ position: 'relative' }}>
                             <input
                               placeholder="Add a place to visit..."
@@ -923,9 +1408,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                               style={{
                                 width: '100%',
                                 padding: '10px',
-                                border: '1px solid #e2e8f0',
+                                border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                                 borderRadius: '8px',
-                                fontSize: '0.85rem'
+                                fontSize: '0.85rem',
+                                background: isDarkMode ? '#0f172a' : 'white',
+                                color: isDarkMode ? '#e2e8f0' : '#1e293b'
                               }}
                             />
                             {itinSearchResults[idx]?.length > 0 && (
@@ -934,8 +1421,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                                 top: '100%',
                                 left: 0,
                                 right: 0,
-                                background: 'white',
-                                border: '1px solid #e2e8f0',
+                                background: isDarkMode ? '#1e293b' : 'white',
+                                border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                                 borderRadius: '8px',
                                 marginTop: '4px',
                                 maxHeight: '200px',
@@ -946,9 +1433,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                                   <div
                                     key={rIdx}
                                     onClick={() => addItinPlace(idx, result)}
-                                    style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}
+                                    style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: `1px solid ${isDarkMode ? '#334155' : '#f1f5f9'}` }}
                                   >
-                                    <div style={{ fontSize: '0.85rem', fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
+                                    <div style={{ fontSize: '0.85rem', fontWeight: 500, color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>{result.display_name.split(',')[0]}</div>
                                     <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{result.display_name}</div>
                                   </div>
                                 ))}
@@ -962,6 +1449,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </div>
               )}
 
+              {/* Packing Tab */}
               {activeTab === 'packing' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <button
@@ -991,11 +1479,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                           onClick={() => applyPackingTemplate(template.id)}
                           style={{
                             padding: '12px',
-                            background: 'white',
-                            border: '1px solid #e2e8f0',
+                            background: isDarkMode ? '#1e293b' : 'white',
+                            border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                             borderRadius: '8px',
                             textAlign: 'left',
-                            cursor: 'pointer'
+                            cursor: 'pointer',
+                            color: isDarkMode ? '#e2e8f0' : '#1e293b'
                           }}
                         >
                           <div style={{ fontWeight: 600 }}>{template.name}</div>
@@ -1005,10 +1494,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     </div>
                   )}
 
-                  {/* Progress Bar */}
                   {checklist.length > 0 && (
                     <div style={{ marginBottom: '20px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.8rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.8rem', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>
                         <span>Packing Progress</span>
                         <span style={{ color: '#047857', fontWeight: 600 }}>{Math.round(getChecklistProgress())}%</span>
                       </div>
@@ -1023,7 +1511,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     </div>
                   )}
 
-                  {/* Checklist Items */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {checklist.map((item, idx) => (
                       <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1048,9 +1535,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                           style={{
                             flex: 1,
                             padding: '8px',
-                            border: '1px solid #e2e8f0',
+                            border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                             borderRadius: '6px',
-                            fontSize: '0.85rem'
+                            fontSize: '0.85rem',
+                            background: isDarkMode ? '#0f172a' : 'white',
+                            color: isDarkMode ? '#e2e8f0' : '#1e293b'
                           }}
                           placeholder="Item..."
                         />
@@ -1088,6 +1577,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </div>
               )}
 
+              {/* Hotels Tab */}
               {activeTab === 'hotels' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <button
@@ -1116,13 +1606,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       {hotelResults.map((hotel, idx) => (
                         <div key={idx} style={{
                           padding: '12px',
-                          borderBottom: '1px solid #e2e8f0',
+                          borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center'
                         }}>
                           <div>
-                            <div style={{ fontWeight: 500 }}>{hotel.name}</div>
+                            <div style={{ fontWeight: 500, color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>{hotel.name}</div>
                             <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{hotel.address}</div>
                           </div>
                           <button
@@ -1145,7 +1635,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   )}
 
                   <div>
-                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px' }}>🏨 Your Accommodations</h3>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>🏨 Your Accommodations</h3>
                     {accommodations.length === 0 ? (
                       <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
                         <Hotel size={48} strokeWidth={1} />
@@ -1179,6 +1669,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </div>
               )}
 
+              {/* Notes Tab */}
               {activeTab === 'notes' && (
                 <textarea
                   value={notes}
@@ -1188,11 +1679,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     width: '100%',
                     minHeight: '300px',
                     padding: '16px',
-                    border: '1px solid #e2e8f0',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                     borderRadius: '12px',
                     resize: 'vertical',
                     fontSize: '0.9rem',
-                    lineHeight: '1.6'
+                    lineHeight: '1.6',
+                    background: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#e2e8f0' : '#1e293b'
                   }}
                 />
               )}
@@ -1200,7 +1693,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           </>
         ) : (
           /* Collapsed Sidebar */
-          <div style={{ padding: '20px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
+          <div style={{ padding: '20px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', background: isDarkMode ? '#1e293b' : 'white', height: '100%' }}>
             {tabs.map(tab => {
               const Icon = tab.icon;
               return (
@@ -1216,7 +1709,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     borderRadius: '10px',
                     background: activeTab === tab.id ? '#10B981' : 'transparent',
                     border: 'none',
-                    color: activeTab === tab.id ? 'white' : '#64748b',
+                    color: activeTab === tab.id ? 'white' : (isDarkMode ? '#64748b' : '#64748b'),
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -1229,6 +1722,24 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 </button>
               );
             })}
+            <button
+              onClick={() => setIsDarkMode(!isDarkMode)}
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                background: 'transparent',
+                border: 'none',
+                color: isDarkMode ? '#fbbf24' : '#64748b',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              title="Toggle Dark Mode"
+            >
+              {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
+            </button>
             <button
               onClick={handleSave}
               style={{
@@ -1266,35 +1777,85 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           zoom={13}
           scrollWheelZoom={true}
           style={{ height: '100%', width: '100%' }}
+          key={`map-${mapCenter[0]}-${mapCenter[1]}`}
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+            url={getMapUrl()}
           />
           <RecenterMap location={mapCenter} />
           
           {/* Route Polylines */}
           {showRouteOnMap && Object.entries(routeGeometries).map(([key, geometry]) => (
-            <Polyline 
-              key={key} 
-              positions={geometry} 
-              pathOptions={{ color: '#10B981', weight: 4, opacity: 0.8 }}
-            />
+            geometry && geometry.length > 0 && (
+              <Polyline 
+                key={key} 
+                positions={geometry} 
+                pathOptions={{ color: '#10B981', weight: 4, opacity: 0.8 }}
+              />
+            )
           ))}
           
-          {/* Base Locations - Click to view details */}
-          {locations.map((loc, i) => (
-            <Marker 
-              key={`loc-${i}`} 
-              position={[loc.lat, loc.lon]}
-              icon={createCustomIcon('#10B981', (i + 1).toString())}
-            >
-              <Popup>
-                <div style={{ padding: '8px' }}>
-                  <strong>{loc.name.split(',')[0]}</strong>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>{loc.name}</div>
+          {/* Base Locations - only valid ones */}
+          {locations.filter(isValidLocation).map((loc, i) => {
+            const icon = createCustomIcon('#10B981', (i + 1).toString());
+            if (!icon) return null;
+            return (
+              <Marker 
+                key={`loc-${i}`} 
+                position={[loc.lat, loc.lon]}
+                icon={icon}
+              >
+                <Popup>
+                  <div style={{ padding: '8px' }}>
+                    <strong>{loc.name?.split(',')[0] || loc.name}</strong>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>{loc.name}</div>
+                    {weatherData[loc.name] && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '8px', fontSize: '0.7rem' }}>
+                        {React.createElement(weatherData[loc.name].icon, { size: 12, color: weatherData[loc.name].color })}
+                        <span>{weatherData[loc.name].temp}°C • {weatherData[loc.name].condition}</span>
+                      </div>
+                    )}
+                    <button
+                      onClick={() => openDetailModal(loc)}
+                      style={{
+                        marginTop: '8px',
+                        padding: '4px 8px',
+                        background: '#10B981',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        fontSize: '0.7rem',
+                        width: '100%'
+                      }}
+                    >
+                      View Details
+                    </button>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+          
+          {/* Hotels */}
+          {accommodations.filter(isValidLocation).map((acc, i) => {
+            const icon = createCustomIcon('#ef4444');
+            if (!icon) return null;
+            return (
+              <Marker 
+                key={`hotel-${i}`} 
+                position={[acc.lat, acc.lon]}
+                icon={icon}
+                eventHandlers={{
+                  click: () => addLocationFromMarker(acc)
+                }}
+              >
+                <Popup>
+                  <strong>{acc.name}</strong><br/>
+                  Hotel
                   <button
-                    onClick={() => openDetailModal(loc)}
+                    onClick={() => addLocationFromMarker(acc)}
                     style={{
                       marginTop: '8px',
                       padding: '4px 8px',
@@ -1304,64 +1865,104 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       borderRadius: '4px',
                       cursor: 'pointer',
                       fontSize: '0.7rem',
+                      display: 'block',
                       width: '100%'
                     }}
                   >
-                    View Details
+                    Add to Destinations
                   </button>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+                </Popup>
+              </Marker>
+            );
+          })}
           
-          {/* Hotels - Click to add to destinations */}
-          {accommodations.filter(a => a.lat && a.lon).map((acc, i) => (
-            <Marker 
-              key={`hotel-${i}`} 
-              position={[acc.lat, acc.lon]}
-              icon={createCustomIcon('#ef4444')}
-              eventHandlers={{
-                click: () => {
-                  addLocationFromMarker(acc);
-                }
-              }}
-            >
-              <Popup>
-                <strong>{acc.name}</strong><br/>
-                Hotel
-                <button
-                  onClick={() => addLocationFromMarker(acc)}
-                  style={{
-                    marginTop: '8px',
-                    padding: '4px 8px',
-                    background: '#10B981',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    fontSize: '0.7rem',
-                    display: 'block',
-                    width: '100%'
-                  }}
-                >
-                  Add to Destinations
-                </button>
-              </Popup>
-            </Marker>
-          ))}
+          {/* Restaurants */}
+          {restaurants.filter(r => r.lat && r.lon).map((restaurant, i) => {
+            const icon = createCustomIcon('#f97316');
+            if (!icon) return null;
+            return (
+              <Marker 
+                key={`restaurant-${i}`} 
+                position={[restaurant.lat, restaurant.lon]}
+                icon={icon}
+                eventHandlers={{
+                  click: () => addLocationFromMarker(restaurant)
+                }}
+              >
+                <Popup>
+                  <strong>{restaurant.name}</strong><br/>
+                  🍽️ Restaurant
+                  <button
+                    onClick={() => addLocationFromMarker(restaurant)}
+                    style={{
+                      marginTop: '8px',
+                      padding: '4px 8px',
+                      background: '#10B981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.7rem',
+                      display: 'block',
+                      width: '100%'
+                    }}
+                  >
+                    Add to Destinations
+                  </button>
+                </Popup>
+              </Marker>
+            );
+          })}
           
-          {/* Explore Nearby - Click to add to destinations */}
-          {showExplorePlaces && localExplorePlaces.map((place, i) => {
-            if (!place.lat || !place.lon) return null;
+          {/* Attractions */}
+          {attractions.filter(a => a.lat && a.lon).map((attraction, i) => {
+            const icon = createCustomIcon('#8b5cf6');
+            if (!icon) return null;
+            return (
+              <Marker 
+                key={`attraction-${i}`} 
+                position={[attraction.lat, attraction.lon]}
+                icon={icon}
+                eventHandlers={{
+                  click: () => addLocationFromMarker(attraction)
+                }}
+              >
+                <Popup>
+                  <strong>{attraction.name}</strong><br/>
+                  🏛️ Attraction
+                  <button
+                    onClick={() => addLocationFromMarker(attraction)}
+                    style={{
+                      marginTop: '8px',
+                      padding: '4px 8px',
+                      background: '#10B981',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.7rem',
+                      display: 'block',
+                      width: '100%'
+                    }}
+                  >
+                    Add to Destinations
+                  </button>
+                </Popup>
+              </Marker>
+            );
+          })}
+          
+          {/* Explore Nearby */}
+          {showExplorePlaces && localExplorePlaces.filter(p => p.lat && p.lon).map((place, i) => {
+            const icon = createCustomIcon('#f59e0b');
+            if (!icon) return null;
             return (
               <Marker 
                 key={`explore-${i}`} 
                 position={[place.lat, place.lon]}
-                icon={createCustomIcon('#f59e0b')}
+                icon={icon}
                 eventHandlers={{
-                  click: () => {
-                    addLocationFromMarker(place);
-                  }
+                  click: () => addLocationFromMarker(place)
                 }}
               >
                 <Popup>
@@ -1390,6 +1991,52 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           })}
         </MapContainer>
 
+        {/* Map Type Controls */}
+        <div style={{ position: 'absolute', top: '20px', right: '20px', zIndex: 1000, display: 'flex', gap: '8px', background: isDarkMode ? '#1e293b' : 'white', padding: '8px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+          <button
+            onClick={() => setMapType('default')}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '6px',
+              border: 'none',
+              background: mapType === 'default' ? '#10B981' : 'transparent',
+              color: mapType === 'default' ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+              cursor: 'pointer',
+              fontSize: '0.7rem'
+            }}
+          >
+            Default
+          </button>
+          <button
+            onClick={() => setMapType('satellite')}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '6px',
+              border: 'none',
+              background: mapType === 'satellite' ? '#10B981' : 'transparent',
+              color: mapType === 'satellite' ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+              cursor: 'pointer',
+              fontSize: '0.7rem'
+            }}
+          >
+            Satellite
+          </button>
+          <button
+            onClick={() => setMapType('terrain')}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '6px',
+              border: 'none',
+              background: mapType === 'terrain' ? '#10B981' : 'transparent',
+              color: mapType === 'terrain' ? 'white' : (isDarkMode ? '#94a3b8' : '#64748b'),
+              cursor: 'pointer',
+              fontSize: '0.7rem'
+            }}
+          >
+            Terrain
+          </button>
+        </div>
+
         {/* Explore Nearby Panel */}
         {showExplorePlaces && localExplorePlaces.length > 0 && locations.length > 0 && (
           <div style={{
@@ -1398,11 +2045,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             right: '20px',
             width: '360px',
             maxHeight: '400px',
-            background: 'white',
+            background: isDarkMode ? '#1e293b' : 'white',
             borderRadius: '16px',
             boxShadow: '0 8px 32px rgba(0,0,0,0.15)',
             overflow: 'hidden',
-            zIndex: 1000
+            zIndex: 1000,
+            border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
           }}>
             <div style={{
               padding: '16px',
@@ -1426,7 +2074,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             </div>
             
             {/* Category Filter */}
-            <div style={{ padding: '12px', borderBottom: '1px solid #e2e8f0', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ padding: '12px', borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {['all', 'restaurant', 'cafe', 'museum', 'park', 'hotel'].map(cat => (
                 <button
                   key={cat}
@@ -1435,8 +2083,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                     padding: '4px 10px',
                     borderRadius: '20px',
                     border: '1px solid #10B981',
-                    background: exploreCategory === cat ? '#D1FAE5' : 'white',
-                    color: exploreCategory === cat ? '#047857' : '#64748b',
+                    background: exploreCategory === cat ? '#D1FAE5' : 'transparent',
+                    color: exploreCategory === cat ? '#047857' : (isDarkMode ? '#94a3b8' : '#64748b'),
                     cursor: 'pointer',
                     fontSize: '0.7rem',
                     fontWeight: exploreCategory === cat ? 600 : 400
@@ -1455,13 +2103,14 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   style={{
                     padding: '12px',
                     marginBottom: '8px',
-                    background: '#f8fafc',
+                    background: isDarkMode ? '#0f172a' : '#f8fafc',
                     borderRadius: '12px',
                     cursor: 'pointer',
-                    transition: 'all 0.2s'
+                    transition: 'all 0.2s',
+                    border: `1px solid ${isDarkMode ? '#334155' : 'transparent'}`
                   }}
-                  onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}
-                  onMouseLeave={e => e.currentTarget.style.background = '#f8fafc'}
+                  onMouseEnter={e => e.currentTarget.style.background = isDarkMode ? '#334155' : '#D1FAE5'}
+                  onMouseLeave={e => e.currentTarget.style.background = isDarkMode ? '#0f172a' : '#f8fafc'}
                 >
                   <div 
                     onClick={() => {
@@ -1478,8 +2127,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       </div>
                     )}
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{place.name}</div>
-                      <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{place.category} • {place.distance}m</div>
+                      <div style={{ fontWeight: 600, fontSize: '0.85rem', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>{place.name}</div>
+                      <div style={{ fontSize: '0.7rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>{place.category} • {place.distance}m</div>
                     </div>
                     <button
                       onClick={(e) => {
@@ -1519,7 +2168,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   padding: '12px',
                   background: '#D1FAE5',
                   border: 'none',
-                  borderTop: '1px solid #e2e8f0',
+                  borderTop: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`,
                   cursor: 'pointer',
                   color: '#047857',
                   fontWeight: 500
@@ -1536,7 +2185,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           <button
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
             style={{
-              background: 'white',
+              background: isDarkMode ? '#1e293b' : 'white',
               border: 'none',
               borderRadius: '10px',
               padding: '10px',
@@ -1549,6 +2198,71 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             }}
           >
             {isMapFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
+          
+          {/* Recenter Button */}
+          <button
+            onClick={() => {
+              const validLocs = locations.filter(isValidLocation);
+              if (validLocs.length > 0) {
+                setMapCenter([validLocs[0].lat, validLocs[0].lon]);
+              } else {
+                setMapCenter(getValidInitialLocation());
+              }
+              showNotification('🗺️ Map recentered!', 'info');
+            }}
+            style={{
+              background: isDarkMode ? '#1e293b' : 'white',
+              border: 'none',
+              borderRadius: '10px',
+              padding: '10px',
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#047857'
+            }}
+            title="Recenter map"
+          >
+            <LocateFixed size={18} />
+          </button>
+          
+          {/* Show my location button */}
+          <button
+            onClick={() => {
+              if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                  (position) => {
+                    const userPos = { lat: position.coords.latitude, lon: position.coords.longitude };
+                    setMapCenter([userPos.lat, userPos.lon]);
+                    setUserLocation(userPos);
+                    showNotification('📍 Showing your current location', 'info');
+                  },
+                  (error) => {
+                    console.error('Geolocation error:', error);
+                    showNotification('Could not get your location. Please enable location services.', 'error');
+                  }
+                );
+              } else {
+                showNotification('Geolocation is not supported by your browser.', 'error');
+              }
+            }}
+            style={{
+              background: isDarkMode ? '#1e293b' : 'white',
+              border: 'none',
+              borderRadius: '10px',
+              padding: '10px',
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#047857'
+            }}
+            title="Show my location"
+          >
+            <Navigation size={18} />
           </button>
           
           {locations.length > 1 && !showRouteOnMap && (
@@ -1584,7 +2298,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           animation: 'slideUp 0.3s ease'
         }}>
           <div style={{
-            background: notification.type === 'success' ? '#10B981' : notification.type === 'warning' ? '#f59e0b' : '#047857',
+            background: notification.type === 'success' ? '#10B981' : notification.type === 'warning' ? '#f59e0b' : notification.type === 'error' ? '#ef4444' : '#047857',
             color: 'white',
             padding: '12px 20px',
             borderRadius: '12px',
@@ -1597,6 +2311,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           }}>
             {notification.type === 'success' && '✓'}
             {notification.type === 'warning' && '⚠️'}
+            {notification.type === 'error' && '✗'}
             {notification.type === 'info' && 'ℹ️'}
             {notification.message}
           </div>
@@ -1620,7 +2335,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           padding: '20px'
         }} onClick={() => setDetailModal(null)}>
           <div style={{
-            background: 'white',
+            background: isDarkMode ? '#1e293b' : 'white',
             borderRadius: '24px',
             maxWidth: '500px',
             width: '100%',
@@ -1630,7 +2345,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             animation: 'slideUp 0.3s ease'
           }} onClick={e => e.stopPropagation()}>
             {detailModal.loading ? (
-              <div style={{ padding: '60px', textAlign: 'center' }}>
+              <div style={{ padding: '60px', textAlign: 'center', color: isDarkMode ? '#e2e8f0' : '#1e293b' }}>
                 <div style={{ width: '40px', height: '40px', border: '3px solid #e2e8f0', borderTopColor: '#10B981', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }} />
                 <p>Loading details...</p>
               </div>
@@ -1647,7 +2362,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   <h2 style={{ margin: '0 0 12px 0', fontSize: '1.5rem', color: '#047857' }}>
                     {detailModal.title || detailModal.name?.split(',')[0]}
                   </h2>
-                  <p style={{ margin: '0 0 16px 0', lineHeight: '1.6', color: '#475569' }}>
+                  <p style={{ margin: '0 0 16px 0', lineHeight: '1.6', color: isDarkMode ? '#cbd5e1' : '#475569' }}>
                     {detailModal.summary}
                   </p>
                   {detailModal.url && (
@@ -1690,6 +2405,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             opacity: 1;
             transform: translateY(0);
           }
+        }
+        .spin {
+          animation: spin 1s linear infinite;
         }
       `}</style>
     </div>
