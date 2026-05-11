@@ -8,6 +8,7 @@ const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoginMode, setIsLoginMode] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
   const [message, setMessage] = useState('');
   const navigate = useNavigate();
 
@@ -105,6 +106,14 @@ const Login = () => {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+
+          {isLoginMode && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+              <input type="checkbox" id="rememberMe" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+              <label htmlFor="rememberMe" style={{ fontSize: '0.9rem' }}>Remember me</label>
+            </div>
+          )}
+
           <button type="submit" className="btn" style={{ width: '100%', justifyContent: 'center' }}>
             {isLoginMode ? 'Explore Now' : 'Sign Up'}
           </button>

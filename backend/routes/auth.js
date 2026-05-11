@@ -67,7 +67,7 @@ router.post('/register', async (req, res) => {
 // Login route
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, rememberMe } = req.body;
     
     const user = await User.findOne({ email });
     if (!user) {
@@ -84,8 +84,10 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET || 'secretkey', { expiresIn: '1h' });
-    res.json({ token, user: { id: user.id, email: user.email } });
+    // Set token expiry longer when rememberMe is true
+    const expiresIn = rememberMe ? '7d' : '1h';
+    const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET || 'secretkey', { expiresIn });
+    res.json({ token, expiresIn, user: { id: user.id, email: user.email } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });

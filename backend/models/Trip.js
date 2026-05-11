@@ -50,6 +50,17 @@ const TripSchema = new mongoose.Schema({
     enum: ['Upcoming', 'Completed', 'Draft'],
     default: 'Upcoming'
   },
+  favorites: [{
+    placeId: String,
+    name: String,
+    lat: Number,
+    lon: Number,
+    category: String,
+    addedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   createdAt: {
     type: Date,
     default: Date.now,

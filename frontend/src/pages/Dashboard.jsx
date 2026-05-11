@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, CalendarDays, Navigation, LogOut, Sun, Compass, Trash2, Edit2 } from 'lucide-react';
+import { MapPin, CalendarDays, Navigation, LogOut, Sun, Compass, Trash2, Edit2, Gauge } from 'lucide-react';
 import TripForm from '../components/TripForm';
+import TripCard from '../components/TripCard';
+import { useSettings } from '../contexts/SettingsContext';
 
 const ImageCarousel = ({ locations, style }) => {
   const photos = locations?.filter(loc => loc.photo).map(loc => loc.photo) || [];
@@ -43,7 +45,8 @@ const ImageCarousel = ({ locations, style }) => {
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const [userLocation, setUserLocation] = useState([51.505, -0.09]);
+  const { unitSystem, updateUnitSystem } = useSettings();
+  const [userLocation, setUserLocation] = useState(null);
   const [weather, setWeather] = useState(null);
   const [places, setPlaces] = useState(null);
   const [errorWeather, setErrorWeather] = useState(null);
@@ -62,15 +65,24 @@ const Dashboard = () => {
       return;
     }
     
+    // Get user location with better error handling
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          setUserLocation([position.coords.latitude, position.coords.longitude]);
+          const lat = position.coords.latitude;
+          const lon = position.coords.longitude;
+          setUserLocation([lat, lon]);
+          console.log('Geolocation:', { lat, lon });
         },
         (error) => {
-          console.warn('Geolocation failed or denied:', error.message);
-        }
+          console.warn('Geolocation failed:', error.message);
+          // Fallback to IP-based geolocation or use a default
+          setUserLocation([51.505, -0.09]); // London default
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
       );
+    } else {
+      setUserLocation([51.505, -0.09]);
     }
 
     fetchTrips(token);
@@ -96,8 +108,18 @@ const Dashboard = () => {
     if (!userLocation) return;
     const [lat, lon] = userLocation;
     
+    // Fetch weather for user's current location
     fetch(`http://localhost:5000/api/weather?lat=${lat}&lon=${lon}`)
       .then(res => { if (!res.ok) throw new Error('Network error'); return res.json(); })
+      .then(data => { setWeather(data); setErrorWeather(null); })
+      .catch(err => { setErrorWeather(err.message); console.error('Weather:', err); });
+
+    // Fetch nearby places for user's current location (same as weather)
+    fetch(`http://localhost:5000/api/places?lat=${lat}&lon=${lon}&radius=5000`)
+      .then(res => { if (!res.ok) throw new Error('Network error'); return res.json(); })
+      .then(data => { setPlaces(data.slice(0, 8)); setErrorPlaces(null); })
+      .catch(err => { setErrorPlaces(err.message); console.error('Places:', err); });
+  }, [userLocation]);
       .then(data => { if (data.error) throw new Error(data.error); setWeather(data); })
       .catch(err => setErrorWeather(err.message || 'Failed'));
 
@@ -175,13 +197,46 @@ const Dashboard = () => {
           <h2 style={{ margin: 0, fontSize: '1.5rem' }}>TripLog</h2>
         </div>
         
-        <div style={{ display: 'flex', gap: '15px' }}>
+        <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
           <button className={showForm ? "btn-outline" : "btn"} onClick={() => { setShowForm(false); setEditingTrip(null); }}>
             <CalendarDays size={18} /> Dashboard
           </button>
           <button className={!showForm ? "btn-outline" : "btn"} onClick={() => { setShowForm(true); setEditingTrip(null); }}>
             <MapPin size={18} /> Create New Trip
           </button>
+          
+          {/* Unit Toggle */}
+          <div style={{ display: 'flex', border: '1px solid var(--panel-border)', borderRadius: '6px', overflow: 'hidden', marginLeft: '10px' }}>
+            <button
+              onClick={() => updateUnitSystem('metric')}
+              style={{
+                padding: '8px 12px',
+                border: 'none',
+                backgroundColor: unitSystem === 'metric' ? 'var(--primary-color)' : 'white',
+                color: unitSystem === 'metric' ? 'white' : 'var(--text-color)',
+                cursor: 'pointer',
+                fontWeight: unitSystem === 'metric' ? '600' : '400',
+                fontSize: '0.85rem'
+              }}
+            >
+              km
+            </button>
+            <button
+              onClick={() => updateUnitSystem('imperial')}
+              style={{
+                padding: '8px 12px',
+                border: 'none',
+                backgroundColor: unitSystem === 'imperial' ? 'var(--primary-color)' : 'white',
+                color: unitSystem === 'imperial' ? 'white' : 'var(--text-color)',
+                cursor: 'pointer',
+                fontWeight: unitSystem === 'imperial' ? '600' : '400',
+                fontSize: '0.85rem'
+              }}
+            >
+              mi
+            </button>
+          </div>
+          
           <button className="btn-outline" onClick={() => { localStorage.removeItem('token'); navigate('/'); }} style={{ borderColor: '#ef4444', color: '#ef4444' }}>
             <LogOut size={18} /> Logout
           </button>
@@ -215,30 +270,15 @@ const Dashboard = () => {
               {upcomingTrips.length === 0 ? (
                 <p style={{ color: 'var(--text-muted)' }}>No upcoming trips. Time to plan one!</p>
               ) : (
-                <div style={{ display: 'flex', gap: '15px', overflowX: 'auto', paddingBottom: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '15px' }}>
                   {upcomingTrips.map(trip => (
-                    <div 
+                    <TripCard 
                       key={trip._id} 
-                      onClick={() => { setEditingTrip(trip); setShowForm(true); }}
-                      style={{ minWidth: '250px', flex: 1, padding: '15px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid var(--panel-border)', cursor: 'pointer', position: 'relative' }}
-                    >
-                      <button style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.8)', border: 'none', color: '#ef4444', cursor: 'pointer', borderRadius: '50%', padding: '5px', zIndex: 10 }} onClick={(e) => handleDeleteTrip(trip._id, e)}>
-                        <Trash2 size={16} />
-                      </button>
-                      <ImageCarousel locations={trip.locations} style={{ width: '100%', height: '140px', borderRadius: '8px', marginBottom: '15px' }} />
-                      <h4 style={{ fontSize: '1.2rem', marginBottom: '5px', color: 'var(--text-color)', paddingRight: '20px' }}>{trip.name}</h4>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>
-                        {trip.locations && trip.locations.length > 0 ? trip.locations[0].name.split(',')[0] : 'No location'}
-                      </p>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '10px' }}>
-                        {trip.startDate ? new Date(trip.startDate).toLocaleDateString() : 'No date'}
-                      </p>
-                      {trip.startDate && (
-                        <span style={{ display: 'inline-block', padding: '4px 10px', backgroundColor: 'var(--bg-color)', color: 'var(--primary-color)', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                          In {calculateDaysAway(trip.startDate)} days
-                        </span>
-                      )}
-                    </div>
+                      trip={trip} 
+                      onEdit={(t) => { setEditingTrip(t); setShowForm(true); }}
+                      onDelete={handleDeleteTrip}
+                      userLocation={userLocation}
+                    />
                   ))}
                 </div>
               )}

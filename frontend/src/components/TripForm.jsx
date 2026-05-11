@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, Star, Clock, Phone, DollarSign, Info } from 'lucide-react';
+import { useSettings } from '../contexts/SettingsContext';
 
 const RecenterMap = ({ location }) => {
   const map = useMap();
@@ -14,6 +15,7 @@ const RecenterMap = ({ location }) => {
 };
 
 const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace }) => {
+  const { formatDistance } = useSettings();
   const [name, setName] = useState(trip?.name || '');
   const [locations, setLocations] = useState(trip?.locations || []);
   const [startDate, setStartDate] = useState(trip?.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : '');
@@ -23,6 +25,63 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [checklist, setChecklist] = useState(trip?.checklist || []);
   const [itinerary, setItinerary] = useState(trip?.itinerary || []);
   const [status, setStatus] = useState(trip?.status || 'Upcoming');
+
+  // Autosave state
+  const [draftId, setDraftId] = useState(trip?._id || trip?._id || null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const autosaveTimerRef = useRef(null);
+  const saveLockRef = useRef(false);
+
+  // Mark form dirty when key fields change
+  useEffect(() => {
+    setDirty(true);
+  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status]);
+
+  // Autosave (debounced) - save 30s after last change
+  useEffect(() => {
+    if (!dirty) return;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = setTimeout(() => {
+      (async () => {
+        if (saveLockRef.current) return;
+        saveLockRef.current = true;
+        setIsSaving(true);
+        const token = localStorage.getItem('token');
+        if (!token) { setIsSaving(false); saveLockRef.current = false; return; }
+        const tripData = { name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status };
+        try {
+          if (!draftId) {
+            const res = await fetch('http://localhost:5000/api/trips', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify({ ...tripData, status: 'Draft' })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              setDraftId(data._id || data.id || data._id);
+            }
+          } else {
+            await fetch(`http://localhost:5000/api/trips/${draftId}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify(tripData)
+            });
+          }
+          setDirty(false);
+        } catch (err) {
+          console.error('Autosave error', err);
+        } finally {
+          setIsSaving(false);
+          saveLockRef.current = false;
+        }
+      })();
+    }, 30000);
+
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, [dirty]);
   
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,6 +111,16 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   // Detail modal state
   const [detailModal, setDetailModal] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Favorites state
+  const [favorites, setFavorites] = useState(trip?.favorites || []);
+  const [showPackingTemplates, setShowPackingTemplates] = useState(false);
+  const [packingTemplates, setPackingTemplates] = useState([]);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [distanceData, setDistanceData] = useState({});
+  const [calculatingDistance, setCalculatingDistance] = useState(null);
+  const [routeGeometries, setRouteGeometries] = useState({}); // Store polyline geometries
+  const [routeSummary, setRouteSummary] = useState(null);
 
   const openDetailModal = async (place) => {
     setDetailLoading(true);
@@ -131,6 +200,51 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   }, [startDate, endDate]);
 
+  // Load packing templates on mount
+  useEffect(() => {
+    fetch('http://localhost:5000/api/packing-templates')
+      .then(res => res.json())
+      .then(data => setPackingTemplates(data))
+      .catch(err => console.error('Failed to load packing templates', err));
+  }, []);
+
+  // Calculate distance between consecutive locations
+  const calculateDistance = async (fromLoc, toLoc, index) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/trips/distance/calculate?fromLat=${fromLoc.lat}&fromLon=${fromLoc.lon}&toLat=${toLoc.lat}&toLon=${toLoc.lon}`);
+      if (!res.ok) {
+        console.error('Distance API error:', res.status, res.statusText);
+        return null;
+      }
+      const data = await res.json();
+      
+      // data is { distance: { km, miles, meters, estimatedDrivingTime, geometry } }
+      const distObj = data.distance;
+      
+      // Store route geometry for polyline rendering
+      if (distObj?.geometry && Array.isArray(distObj.geometry) && distObj.geometry.length > 0) {
+        setRouteGeometries(prev => ({
+          ...prev,
+          [`route-${index}-${index+1}`]: distObj.geometry
+        }));
+      }
+      
+      // Return the distance object with all fields
+      return {
+        km: distObj.km,
+        miles: distObj.miles,
+        meters: distObj.meters,
+        distanceMeters: distObj.meters,
+        estimatedDrivingTime: distObj.estimatedDrivingTime,
+        durationSeconds: distObj.durationSeconds,
+        geometry: distObj.geometry
+      };
+    } catch (err) {
+      console.error('Distance calculation error:', err);
+      return null;
+    }
+  };
+
   const handleLocationSearch = async (query) => {
     const q = query || searchQuery;
     if (!q || q.length < 2) { setSearchResults([]); return; }
@@ -201,6 +315,39 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     setLocations(newLocs);
   };
 
+  const addLocationToFavorites = (loc) => {
+    if (!draftId) return alert('Please create a trip first before saving favorites');
+    const favorite = { 
+      placeId: `${loc.lat}-${loc.lon}`, 
+      name: loc.name, 
+      lat: loc.lat, 
+      lon: loc.lon,
+      category: 'saved_location'
+    };
+    if (!favorites.find(f => f.placeId === favorite.placeId)) {
+      setFavorites([...favorites, favorite]);
+    }
+  };
+
+  const removeFavorite = (placeId) => {
+    setFavorites(favorites.filter(f => f.placeId !== placeId));
+  };
+
+  const applyPackingTemplate = async (templateId) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/packing-templates/${templateId}`);
+      const data = await res.json();
+      const newChecklist = data.categories.flatMap(cat => 
+        cat.items.map(item => ({ name: item, checked: false, category: cat.category }))
+      );
+      setChecklist(newChecklist);
+      setSelectedTemplate(templateId);
+      setShowPackingTemplates(false);
+    } catch (err) {
+      console.error('Failed to load template items', err);
+    }
+  };
+
   const handleHotelSearch = async () => {
     if (locations.length === 0) return alert("Please add at least one location first to find hotels nearby.");
     setSearchingHotels(true);
@@ -233,7 +380,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
       return;
     }
     const tripData = {
-      name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status
+      name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites
     };
     onSave(tripData);
   };
@@ -309,6 +456,149 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Distance Calculator */}
+        {locations.length > 1 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px', backgroundColor: '#f0f9ff', borderRadius: '8px', borderLeft: '4px solid var(--primary-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'bold', fontSize: '0.9rem', color: 'var(--primary-color)' }}>
+              <Compass size={16} /> Route Distance
+            </div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              {locations.map((loc, i) => i < locations.length - 1 ? (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                  <span>{loc.name.split(',')[0]}</span>
+                  <span style={{ color: '#cbd5e1' }}>→</span>
+                  <span>{locations[i + 1].name.split(',')[0]}</span>
+                  <span style={{ marginLeft: 'auto', fontWeight: '600', color: 'var(--primary-color)' }}>
+                    {distanceData[`${i}-${i+1}`] ? formatDistance(distanceData[`${i}-${i+1}`].km) : '--'}
+                  </span>
+                </div>
+              ) : null)}
+            </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button 
+                className="btn-outline" 
+                style={{ fontSize: '0.85rem', padding: '6px 10px' }}
+                onClick={async () => {
+                  for (let i = 0; i < locations.length - 1; i++) {
+                    setCalculatingDistance(`${i}-${i+1}`);
+                    const dist = await calculateDistance(locations[i], locations[i + 1], i);
+                    if (dist) setDistanceData(prev => ({ ...prev, [`${i}-${i+1}`]: dist }));
+                  }
+                  setCalculatingDistance(null);
+                }}
+                disabled={calculatingDistance}
+              >
+                {calculatingDistance ? 'Calculating...' : 'Calculate All Distances'}
+              </button>
+
+              <button
+                className="btn"
+                style={{ fontSize: '0.85rem', padding: '6px 10px' }}
+                onClick={async () => {
+                  // Show full routed path on map. Prefer backend if draftId exists
+                  if (locations.length < 2) return alert('Add at least two locations to build a route');
+
+                  if (draftId) {
+                    const token = localStorage.getItem('token');
+                    try {
+                      const res = await fetch(`http://localhost:5000/api/trips/${draftId}/route`, { headers: { Authorization: `Bearer ${token}` } });
+                      const data = await res.json();
+                      if (data.segments) {
+                        const geoms = {};
+                        data.segments.forEach((seg, idx) => { geoms[`route-${idx}-${idx+1}`] = seg.geometry; });
+                        setRouteGeometries(geoms);
+                        setRouteSummary(data.totals);
+                      }
+                    } catch (err) {
+                      console.error('Failed to fetch full route', err);
+                      alert('Unable to load routed path from server');
+                    }
+                  } else {
+                    // No draftId yet – compute locally by aggregating per-leg OSRM calls
+                    let geoms = {};
+                    let totalMeters = 0;
+                    let totalSeconds = 0;
+                    for (let i = 0; i < locations.length - 1; i++) {
+                      const dist = await calculateDistance(locations[i], locations[i + 1], i);
+                      if (dist) {
+                        totalMeters += parseFloat(dist.meters || dist.distanceMeters || 0);
+                        totalSeconds += parseFloat(dist.durationSeconds || 0);
+                        geoms[`route-${i}-${i+1}`] = dist.geometry || dist;
+                        setDistanceData(prev => ({ ...prev, [`${i}-${i+1}`]: dist }));
+                      }
+                    }
+                    setRouteGeometries(geoms);
+                    const km = (totalMeters / 1000).toFixed(2);
+                    const hours = Math.floor(totalSeconds / 3600);
+                    const minutes = Math.round((totalSeconds % 3600) / 60);
+                    setRouteSummary({ meters: totalMeters, km, human: `${hours}h ${minutes}m` });
+                  }
+                }}
+              >
+                Show Route on Map
+              </button>
+
+              {routeSummary && (
+                <div style={{ marginLeft: 'auto', fontSize: '0.9rem', fontWeight: '600', color: 'var(--primary-color)' }}>
+                  Total: {formatDistance(routeSummary.km)} • {routeSummary.human}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Favorites */}
+        {favorites.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'bold', fontSize: '0.9rem' }}>
+              <Star size={16} style={{ color: '#fbbf24' }} /> Saved Favorites ({favorites.length})
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {favorites.map((fav, i) => (
+                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px', backgroundColor: '#fef3c7', borderRadius: '6px', fontSize: '0.85rem' }}>
+                  <span>{fav.name}</span>
+                  <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#d97706' }} onClick={() => removeFavorite(fav.placeId)}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Packing List Templates */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <button 
+            className="btn-outline"
+            style={{ fontSize: '0.9rem' }}
+            onClick={() => setShowPackingTemplates(!showPackingTemplates)}
+          >
+            Select Packing Template
+          </button>
+          {showPackingTemplates && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              {packingTemplates.map((tmpl, i) => (
+                <button
+                  key={i}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: `2px solid ${selectedTemplate === tmpl.id ? 'var(--primary-color)' : '#cbd5e1'}`,
+                    backgroundColor: selectedTemplate === tmpl.id ? '#f0f9ff' : 'white',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: selectedTemplate === tmpl.id ? '600' : '400',
+                    color: selectedTemplate === tmpl.id ? 'var(--primary-color)' : 'var(--text-color)'
+                  }}
+                  onClick={() => applyPackingTemplate(tmpl.id)}
+                >
+                  {tmpl.name} ({tmpl.itemCount})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Accommodations */}
@@ -498,6 +788,14 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
           />
           <RecenterMap location={mapCenter} />
+          {/* Route Polylines */}
+          {Object.entries(routeGeometries).map(([key, geometry]) => (
+            <Polyline 
+              key={key} 
+              positions={geometry} 
+              pathOptions={{ color: '#3b82f6', weight: 3, opacity: 0.7, dashArray: '5, 5' }}
+            />
+          ))}
           {/* Base Locations */}
           {locations.map((loc, i) => (
             <Marker key={`loc-${i}`} position={[loc.lat, loc.lon]}>
@@ -648,6 +946,26 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                       </p>
                     )}
                   </div>
+                  <button
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: favorites.some(f => f.placeId === `${place.lat}-${place.lon}`) ? '#fbbf24' : '#cbd5e1',
+                      padding: '4px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      fontSize: '1.2rem'
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addLocationToFavorites(place);
+                    }}
+                  >
+                    ★
+                  </button>
                 </li>
               ))}
             </ul>

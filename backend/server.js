@@ -21,6 +21,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/weather', require('./routes/weather'));
 app.use('/api/places', require('./routes/places'));
 app.use('/api/trips', require('./routes/trips'));
+app.use('/api/packing-templates', require('./routes/packingTemplates'));
 
 app.get('/', (req, res) => {
   res.send('Smart Travel Planner API is running');
