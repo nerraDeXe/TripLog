@@ -13,6 +13,7 @@
     "@hello-pangea/dnd": "^18.0.1",
     "@react-oauth/google": "^0.13.5",
     "axios": "^1.15.1",
+    "date-fns": "^4.1.0",
     "framer-motion": "^12.38.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

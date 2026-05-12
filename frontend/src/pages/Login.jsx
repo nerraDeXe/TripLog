@@ -1,154 +1,313 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { Compass } from 'lucide-react';
-import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
+  import { useState } from 'react';
+  import { useNavigate } from 'react-router-dom';
+  import axios from 'axios';
+  import { Compass, Eye, EyeOff, Loader2 } from 'lucide-react';
+  import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 
-const Login = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [isLoginMode, setIsLoginMode] = useState(true);
-  const [rememberMe, setRememberMe] = useState(false);
-  const [message, setMessage] = useState('');
-  const navigate = useNavigate();
+  const Login = () => {
+    const [formData, setFormData] = useState({
+      email: '',
+      password: ''
+    });
+    const [isLoginMode, setIsLoginMode] = useState(true);
+    const [rememberMe, setRememberMe] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [isLoading, setIsLoading] = useState(false);
+    const [message, setMessage] = useState({ text: '', type: '' });
+    const navigate = useNavigate();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setMessage('');
+    const handleInputChange = (e) => {
+      const { name, value } = e.target;
+      setFormData(prev => ({
+        ...prev,
+        [name]: value
+      }));
+      // Clear message when user starts typing
+      if (message.text) setMessage({ text: '', type: '' });
+    };
 
-    if (!isLoginMode) {
+    const validatePassword = (password) => {
       const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-      if (!passwordRegex.test(password)) {
-        setMessage('Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.');
+      return passwordRegex.test(password);
+    };
+
+    const handleSubmit = async (e) => {
+      e.preventDefault();
+      
+      // Clear previous message
+      setMessage({ text: '', type: '' });
+
+      // Validate password for registration
+      if (!isLoginMode && !validatePassword(formData.password)) {
+        setMessage({
+          text: 'Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.',
+          type: 'error'
+        });
         return;
       }
-    }
 
-    try {
-      const endpoint = isLoginMode ? '/api/auth/login' : '/api/auth/register';
-      const res = await axios.post(`http://localhost:5000${endpoint}`, { email, password });
-      
-      if (res.data.token) {
-        // Login successful
-        localStorage.setItem('token', res.data.token);
-        navigate('/dashboard');
-      } else if (res.data.message && !isLoginMode) {
-        // Registration successful - redirect to verify email
-        setMessage(res.data.message);
-        setTimeout(() => {
-          navigate('/verify-email');
-        }, 2000);
-      }
-    } catch (err) {
-      setMessage(err.response?.data?.message || 'Authentication failed. Please try again.');
-    }
-  };
+      setIsLoading(true);
 
-  const handleGoogleSuccess = async (credentialResponse) => {
-    try {
-      const response = await axios.post(
-        'http://localhost:5000/api/auth/google/callback',
-        { token: credentialResponse.credential }
-      );
-      
-      if (response.data.token) {
-        localStorage.setItem('token', response.data.token);
-        navigate('/dashboard');
-      }
-    } catch (err) {
-      setMessage(err.response?.data?.message || 'Google authentication failed. Please try again.');
-    }
-  };
-
-  const handleGoogleError = () => {
-    setMessage('Google login failed. Please try again.');
-  };
-
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-      <div className="panel" style={{ padding: '40px', width: '100%', maxWidth: '400px', textAlign: 'center' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-          <Compass size={48} color="var(--primary-color)" />
-        </div>
-        <h1 style={{ marginBottom: '12px', fontSize: '2rem' }}>TripLog</h1>
-        <p style={{ marginBottom: '32px', color: 'var(--text-muted)' }}>
-          {isLoginMode ? 'Login to start your journey' : 'Create an account to get started'}
-        </p>
+      try {
+        const endpoint = isLoginMode ? '/api/auth/login' : '/api/auth/register';
+        const res = await axios.post(`http://localhost:5000${endpoint}`, { 
+          email: formData.email, 
+          password: formData.password 
+        });
         
-        {message && (
-          <div style={{
-            marginBottom: '20px',
-            padding: '12px',
-            backgroundColor: isLoginMode || message.includes('successfully') ? '#d4edda' : '#f8d7da',
-            color: isLoginMode || message.includes('successfully') ? '#155724' : '#721c24',
-            borderRadius: '4px',
-            fontSize: '0.9rem',
-            border: `1px solid ${isLoginMode || message.includes('successfully') ? '#c3e6cb' : '#f5c6cb'}`,
-          }}>
-            {message}
+        if (res.data.token) {
+          // Login successful
+          if (rememberMe) {
+            localStorage.setItem('token', res.data.token);
+          } else {
+            sessionStorage.setItem('token', res.data.token);
+          }
+          
+          setMessage({
+            text: isLoginMode ? 'Login successful! Redirecting...' : 'Account created successfully! Redirecting...',
+            type: 'success'
+          });
+          
+          setTimeout(() => {
+            navigate('/dashboard');
+          }, 1500);
+        } else if (res.data.message && !isLoginMode) {
+          // Registration successful - redirect to verify email
+          setMessage({
+            text: res.data.message,
+            type: 'success'
+          });
+          setTimeout(() => {
+            navigate('/verify-email');
+          }, 2000);
+        }
+      } catch (err) {
+        setMessage({
+          text: err.response?.data?.message || 'Authentication failed. Please try again.',
+          type: 'error'
+        });
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    const handleGoogleSuccess = async (credentialResponse) => {
+      setIsLoading(true);
+      try {
+        const response = await axios.post(
+          'http://localhost:5000/api/auth/google/callback',
+          { token: credentialResponse.credential }
+        );
+        
+        if (response.data.token) {
+          localStorage.setItem('token', response.data.token);
+          setMessage({
+            text: 'Google login successful! Redirecting...',
+            type: 'success'
+          });
+          setTimeout(() => {
+            navigate('/dashboard');
+          }, 1500);
+        }
+      } catch (err) {
+        setMessage({
+          text: err.response?.data?.message || 'Google authentication failed. Please try again.',
+          type: 'error'
+        });
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    const handleGoogleError = () => {
+      setMessage({
+        text: 'Google login failed. Please try again.',
+        type: 'error'
+      });
+    };
+
+    const toggleMode = () => {
+      setIsLoginMode(!isLoginMode);
+      setMessage({ text: '', type: '' });
+      setFormData({ email: '', password: '' });
+      setShowPassword(false);
+    };
+
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+        <div className="panel" style={{ padding: '40px', width: '100%', maxWidth: '400px', textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <Compass size={48} color="var(--primary-color)" />
           </div>
-        )}
-        
-        <form onSubmit={handleSubmit}>
-          <input 
-            type="email" 
-            placeholder="Email Address" 
-            className="input-field"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <input 
-            type="password" 
-            placeholder="Password" 
-            className="input-field"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-
-          {isLoginMode && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-              <input type="checkbox" id="rememberMe" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
-              <label htmlFor="rememberMe" style={{ fontSize: '0.9rem' }}>Remember me</label>
+          <h1 style={{ marginBottom: '12px', fontSize: '2rem' }}>TripLog</h1>
+          <p style={{ marginBottom: '32px', color: 'var(--text-muted)' }}>
+            {isLoginMode ? 'Login to start your journey' : 'Create an account to get started'}
+          </p>
+          
+          {message.text && (
+            <div style={{
+              marginBottom: '20px',
+              padding: '12px',
+              backgroundColor: message.type === 'error' ? '#f8d7da' : '#d4edda',
+              color: message.type === 'error' ? '#721c24' : '#155724',
+              borderRadius: '4px',
+              fontSize: '0.9rem',
+              border: `1px solid ${message.type === 'error' ? '#f5c6cb' : '#c3e6cb'}`,
+            }}>
+              {message.text}
             </div>
           )}
+          
+          <form onSubmit={handleSubmit}>
+            <div style={{ marginBottom: '16px', textAlign: 'left' }}>
+              <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', fontWeight: '500' }}>
+                Email Address
+              </label>
+              <input 
+                name="email"
+                type="email" 
+                placeholder="you@example.com" 
+                className="input-field"
+                value={formData.email}
+                onChange={handleInputChange}
+                required
+                disabled={isLoading}
+              />
+            </div>
 
-          <button type="submit" className="btn" style={{ width: '100%', justifyContent: 'center' }}>
-            {isLoginMode ? 'Explore Now' : 'Sign Up'}
-          </button>
-        </form>
+            <div style={{ marginBottom: '16px', textAlign: 'left' }}>
+              <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', fontWeight: '500' }}>
+                Password
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input 
+                  name="password"
+                  type={showPassword ? "text" : "password"} 
+                  placeholder="Enter your password" 
+                  className="input-field"
+                  value={formData.password}
+                  onChange={handleInputChange}
+                  required
+                  disabled={isLoading}
+                  style={{ paddingRight: '40px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  style={{
+                    position: 'absolute',
+                    right: '12px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--text-muted)'
+                  }}
+                  disabled={isLoading}
+                >
+                  {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+            </div>
 
-        <div style={{ margin: '24px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <hr style={{ flex: 1 }} />
-          <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>or</span>
-          <hr style={{ flex: 1 }} />
-        </div>
+            {isLoginMode && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
+                <input 
+                  type="checkbox" 
+                  id="rememberMe" 
+                  checked={rememberMe} 
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  disabled={isLoading}
+                />
+                <label htmlFor="rememberMe" style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Remember me</label>
+              </div>
+            )}
 
-        <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || ''}>
-          <GoogleLogin
-            onSuccess={handleGoogleSuccess}
-            onError={handleGoogleError}
-            locale="en"
-            text={isLoginMode ? 'signin_with' : 'signup_with'}
-          />
-        </GoogleOAuthProvider>
-        
-        <div style={{ marginTop: '24px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-          {isLoginMode ? "Don't have an account? " : "Already have an account? "}
-          <span 
-            onClick={() => {
-              setIsLoginMode(!isLoginMode);
-              setMessage('');
-            }}
-            style={{ color: 'var(--primary-color)', cursor: 'pointer', fontWeight: 'bold' }}
-          >
-            {isLoginMode ? 'Sign up here' : 'Login here'}
-          </span>
+            <button 
+              type="submit" 
+              className="btn" 
+              style={{ 
+                width: '100%', 
+                justifyContent: 'center',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 size={20} style={{ animation: 'spin 1s linear infinite' }} />
+                  {isLoginMode ? 'Logging in...' : 'Signing up...'}
+                </>
+              ) : (
+                isLoginMode ? 'Explore Now' : 'Sign Up'
+              )}
+            </button>
+          </form>
+
+          <div style={{ margin: '24px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <hr style={{ flex: 1 }} />
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>or</span>
+            <hr style={{ flex: 1 }} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || ''}>
+              <GoogleLogin
+                onSuccess={handleGoogleSuccess}
+                onError={handleGoogleError}
+                locale="en"
+                text={isLoginMode ? 'signin_with' : 'signup_with'}
+                disabled={isLoading}
+              />
+            </GoogleOAuthProvider>
+          </div>
+          
+          <div style={{ marginTop: '24px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+            {isLoginMode ? "Don't have an account? " : "Already have an account? "}
+            <span 
+              onClick={toggleMode}
+              style={{ color: 'var(--primary-color)', cursor: 'pointer', fontWeight: 'bold' }}
+            >
+              {isLoginMode ? 'Sign up here' : 'Login here'}
+            </span>
+          </div>
         </div>
       </div>
-    </div>
-  );
-};
+    );
+  };
 
-export default Login;
+  // Add spinner animation to your global CSS or here
+  const styleSheet = document.createElement("style");
+  styleSheet.textContent = `
+    @keyframes spin {
+      from {
+        transform: rotate(0deg);
+      }
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    
+    button:active {
+      transform: scale(0.98);
+    }
+    as
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    
+    button:disabled:active {
+      transform: none;
+    }
+  `;
+  document.head.appendChild(styleSheet);
+
+  export default Login;
