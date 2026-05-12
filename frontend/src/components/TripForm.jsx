@@ -15,7 +15,7 @@ import {
   MinusCircle, AlertCircle, HelpCircle, ChevronDown, ChevronUp,
   ChevronLeft, ChevronRight, Menu, MoreHorizontal, MoreVertical,
   Copy, Link, LogOut, User, Shield, Database, Cloud as CloudIcon,
-  Wind, Sunrise, Sunset, Moon as MoonIcon
+  Wind, Sunrise, Sunset, Moon as MoonIcon, List
 } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
 import html2canvas from 'html2canvas';
@@ -24,7 +24,6 @@ import jsPDF from 'jspdf';
 // Helper: Calculate driving time with realistic city speeds (25-30 km/h)
 const calculateRealisticTravelTime = (distanceKm) => {
   if (!distanceKm || distanceKm <= 0) return 'N/A';
-  // City average speed: 28 km/h (conservative estimate for urban areas)
   const avgSpeedKmh = 28;
   const hours = distanceKm / avgSpeedKmh;
   const totalMinutes = Math.round(hours * 60);
@@ -210,7 +209,6 @@ const RecenterMap = ({ location }) => {
 const createCustomIcon = (color, number = null, category = null) => {
   if (typeof L === 'undefined' || !L.divIcon) return null;
   
-  // Get icon based on category
   let iconChar = '';
   let bgColor = color;
   
@@ -283,11 +281,16 @@ const isValidLocation = (loc) => {
 const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace }) => {
   const { formatDistance } = useSettings();
   
-  // Load saved data from localStorage
+  // FIXED: Only load saved data if there's no trip prop (new trip) AND we're not editing
+  // Also don't load saved data if this is a new trip - start fresh!
   const loadSavedData = () => {
+    // DON'T load saved data for new trips - this was causing the default trips to appear
+    if (!trip) {
+      return null;
+    }
     try {
       const savedTrip = localStorage.getItem('currentTrip');
-      if (savedTrip && !trip) {
+      if (savedTrip && trip && trip._id === JSON.parse(savedTrip)?._id) {
         const parsed = JSON.parse(savedTrip);
         if (parsed.locations) {
           parsed.locations = parsed.locations.filter(isValidLocation);
@@ -313,24 +316,64 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     if (initialLocation && initialLocation.length === 2 && initialLocation[0] && initialLocation[1]) {
       return initialLocation;
     }
-    return [3.1390, 101.6869]; // Default to Kuala Lumpur
+    return [3.1390, 101.6869];
   };
   
-  const [name, setName] = useState(savedData?.name || trip?.name || '');
+  // FIXED: Initialize with empty values for new trip (not savedData)
+  const [name, setName] = useState(() => {
+    if (trip?.name) return trip.name;
+    if (savedData?.name) return savedData.name;
+    return '';
+  });
+  
   const [locations, setLocations] = useState(() => {
-    const locs = savedData?.locations || trip?.locations || [];
-    return locs.filter(isValidLocation);
+    if (trip?.locations?.length > 0) return trip.locations.filter(isValidLocation);
+    if (savedData?.locations?.length > 0) return savedData.locations.filter(isValidLocation);
+    return [];
   });
-  const [startDate, setStartDate] = useState(savedData?.startDate || (trip?.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : ''));
-  const [endDate, setEndDate] = useState(savedData?.endDate || (trip?.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : ''));
+  
+  const [startDate, setStartDate] = useState(() => {
+    if (trip?.startDate) return new Date(trip.startDate).toISOString().split('T')[0];
+    if (savedData?.startDate) return savedData.startDate;
+    return '';
+  });
+  
+  const [endDate, setEndDate] = useState(() => {
+    if (trip?.endDate) return new Date(trip.endDate).toISOString().split('T')[0];
+    if (savedData?.endDate) return savedData.endDate;
+    return '';
+  });
+  
   const [accommodations, setAccommodations] = useState(() => {
-    const acc = savedData?.accommodations || trip?.accommodations || [];
-    return acc.filter(isValidLocation);
+    if (trip?.accommodations?.length > 0) return trip.accommodations.filter(isValidLocation);
+    if (savedData?.accommodations?.length > 0) return savedData.accommodations.filter(isValidLocation);
+    return [];
   });
-  const [notes, setNotes] = useState(savedData?.notes || trip?.notes || '');
-  const [checklist, setChecklist] = useState(savedData?.checklist || trip?.checklist || []);
-  const [itinerary, setItinerary] = useState(savedData?.itinerary || trip?.itinerary || []);
-  const [status, setStatus] = useState(savedData?.status || trip?.status || 'Upcoming');
+  
+  const [notes, setNotes] = useState(() => {
+    if (trip?.notes) return trip.notes;
+    if (savedData?.notes) return savedData.notes;
+    return '';
+  });
+  
+  const [checklist, setChecklist] = useState(() => {
+    if (trip?.checklist?.length > 0) return trip.checklist;
+    if (savedData?.checklist?.length > 0) return savedData.checklist;
+    return [];
+  });
+  
+  const [itinerary, setItinerary] = useState(() => {
+    if (trip?.itinerary?.length > 0) return trip.itinerary;
+    if (savedData?.itinerary?.length > 0) return savedData.itinerary;
+    return [];
+  });
+  
+  const [status, setStatus] = useState(() => {
+    if (trip?.status) return trip.status;
+    if (savedData?.status) return savedData.status;
+    return 'Upcoming';
+  });
+  
   const [activeTab, setActiveTab] = useState('locations');
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -365,7 +408,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const saveLockRef = useRef(false);
 
   // Search state
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(selectedNearbyPlace?.name || '');
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [mapCenter, setMapCenter] = useState(getValidInitialLocation);
@@ -396,7 +439,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [detailLoading, setDetailLoading] = useState(false);
 
   // Favorites state
-  const [favorites, setFavorites] = useState(savedData?.favorites || trip?.favorites || []);
+  const [favorites, setFavorites] = useState(() => {
+    if (trip?.favorites?.length > 0) return trip.favorites;
+    if (savedData?.favorites?.length > 0) return savedData.favorites;
+    return [];
+  });
   const [showPackingTemplates, setShowPackingTemplates] = useState(false);
   const [packingTemplates, setPackingTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
@@ -405,6 +452,30 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [routeGeometries, setRouteGeometries] = useState({});
   const [showRouteOnMap, setShowRouteOnMap] = useState(false);
   const [weatherLoading, setWeatherLoading] = useState(false);
+
+  // Add selected nearby place to locations if provided
+  useEffect(() => {
+    if (selectedNearbyPlace && selectedNearbyPlace.lat && selectedNearbyPlace.lon) {
+      const exists = locations.some(loc => 
+        Math.abs(loc.lat - selectedNearbyPlace.lat) < 0.0001 && 
+        Math.abs(loc.lon - selectedNearbyPlace.lon) < 0.0001
+      );
+      if (!exists) {
+        const newLoc = {
+          name: selectedNearbyPlace.name,
+          lat: selectedNearbyPlace.lat,
+          lon: selectedNearbyPlace.lon
+        };
+        setLocations([...locations, newLoc]);
+        setMapCenter([newLoc.lat, newLoc.lon]);
+        showNotification(`Added "${getPlaceSummary(newLoc)}" to destinations`);
+      }
+      // Clear the selected place so it doesn't get added again
+      if (setSelectedNearbyPlace) {
+        setSelectedNearbyPlace(null);
+      }
+    }
+  }, [selectedNearbyPlace]);
 
   const calculateTotalDistance = () => {
     if (status !== 'Completed') return 0;
@@ -485,9 +556,15 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     showNotification('Shareable link copied to clipboard!', 'success');
   };
 
+  // FIXED: Only autosave if we're editing an existing trip OR if we have a name
   useEffect(() => {
     const saveToLocalStorage = () => {
+      // Don't autosave empty new trips
+      if (!trip && !name && locations.length === 0) {
+        return;
+      }
       const tripData = {
+        _id: trip?._id,
         name,
         locations: locations.filter(isValidLocation),
         startDate,
@@ -506,39 +583,17 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     };
     
     const timer = setTimeout(() => {
-      if (dirty) {
+      if (dirty && (trip || name || locations.length > 0)) {
         saveToLocalStorage();
       }
     }, 2000);
     
     return () => clearTimeout(timer);
-  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations, dirty]);
+  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations, dirty, trip]);
 
   useEffect(() => {
     setDirty(true);
   }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations]);
-
-  useEffect(() => {
-    const savedTrip = localStorage.getItem('currentTrip');
-    if (savedTrip && !trip) {
-      try {
-        const parsed = JSON.parse(savedTrip);
-        if (parsed.name) setName(parsed.name);
-        if (parsed.locations) setLocations(parsed.locations.filter(isValidLocation));
-        if (parsed.startDate) setStartDate(parsed.startDate);
-        if (parsed.endDate) setEndDate(parsed.endDate);
-        if (parsed.accommodations) setAccommodations(parsed.accommodations.filter(isValidLocation));
-        if (parsed.notes) setNotes(parsed.notes);
-        if (parsed.checklist) setChecklist(parsed.checklist);
-        if (parsed.itinerary) setItinerary(parsed.itinerary);
-        if (parsed.status) setStatus(parsed.status);
-        if (parsed.favorites) setFavorites(parsed.favorites);
-        if (parsed.stayDurations) setStayDurations(parsed.stayDurations);
-      } catch (err) {
-        console.error('Error loading saved trip:', err);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
@@ -812,8 +867,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   };
 
   useEffect(() => {
-    setExploreOffset(0);
-    fetchExplorePlaces(0, false);
+    if (locations.length > 0) {
+      setExploreOffset(0);
+      fetchExplorePlaces(0, false);
+    }
   }, [locations, exploreRange, exploreCategory]);
 
   useEffect(() => {
@@ -977,7 +1034,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
       name, locations: locations.filter(isValidLocation), startDate, endDate, accommodations: accommodations.filter(isValidLocation), notes, checklist, itinerary, status, favorites, stayDurations
     };
     onSave(tripData);
-    localStorage.setItem('currentTrip', JSON.stringify(tripData));
+    // Clear local storage after successful save
+    localStorage.removeItem('currentTrip');
     setLastSaved(new Date());
     setDirty(false);
     showNotification(`Trip "${name}" saved successfully!`);
@@ -3230,8 +3288,5 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     </div>
   );
 };
-
-// Need to import List icon as well
-import { List } from 'lucide-react';
 
 export default TripForm;

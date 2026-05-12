@@ -683,25 +683,25 @@ const Dashboard = () => {
           </button>
           
           <button 
-            className={showForm ? "btn" : "btn-outline"} 
-            onClick={() => { 
-              setActiveTab('new-trip');
-              setShowForm(true); 
-              setEditingTrip(null); 
-            }}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '6px', 
-              padding: '8px 14px',
-              background: showForm ? 'var(--primary-color)' : 'transparent',
-              color: showForm ? 'white' : 'var(--text-color)',
-              borderColor: showForm ? 'transparent' : 'var(--panel-border)'
-            }}
-          >
-            <PlusCircle size={16} />
-            {!isMobile && <span>New Trip</span>}
-          </button>
+  className={(showForm || activeTab === 'new-trip') ? "btn" : "btn-outline"} 
+  onClick={() => { 
+    setActiveTab('new-trip');
+    setShowForm(true); 
+    setEditingTrip(null);  // Make sure this is null
+  }}
+  style={{ 
+    display: 'flex', 
+    alignItems: 'center', 
+    gap: '6px', 
+    padding: '8px 14px',
+    background: (showForm || activeTab === 'new-trip') ? 'var(--primary-color)' : 'transparent',
+    color: (showForm || activeTab === 'new-trip') ? 'white' : 'var(--text-color)',
+    borderColor: (showForm || activeTab === 'new-trip') ? 'transparent' : 'var(--panel-border)'
+  }}
+>
+  <PlusCircle size={16} />
+  {!isMobile && <span>New Trip</span>}
+</button>
           
           <button 
             className="btn-outline" 
@@ -723,28 +723,29 @@ const Dashboard = () => {
       </header>
 
       {/* Main Content Area */}
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: showForm ? '1fr' : (isMobile ? '1fr' : '2fr 1fr'), 
-        gap: '24px', 
-        flex: 1, 
-        overflow: 'hidden', 
-        padding: '24px'
-      }} className="dashboard-grid">
-        
-        {showForm ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
-            <TripForm 
-              trip={editingTrip} 
-              onSave={handleSaveTrip} 
-              onCancel={() => { setShowForm(false); setEditingTrip(null); setActiveTab('dashboard'); }} 
-              initialLocation={userLocation}
-              explorePlaces={places}
-              selectedNearbyPlace={selectedNearbyPlace}
-              setSelectedNearbyPlace={setSelectedNearbyPlace}
-            />
-          </div>
-        ) : (
+<div style={{ 
+  display: 'grid', 
+  gridTemplateColumns: (showForm || activeTab === 'new-trip') ? '1fr' : (isMobile ? '1fr' : '2fr 1fr'), 
+  gap: '24px', 
+  flex: 1, 
+  overflow: 'hidden', 
+  padding: '24px'
+}} className="dashboard-grid">
+  
+  {(showForm || activeTab === 'new-trip') ? (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
+      <TripForm 
+        trip={editingTrip} 
+        onSave={handleSaveTrip} 
+        onCancel={() => { setShowForm(false); setEditingTrip(null); setActiveTab('dashboard'); }} 
+        initialLocation={userLocation}
+        explorePlaces={places}
+        selectedNearbyPlace={selectedNearbyPlace}
+        setSelectedNearbyPlace={setSelectedNearbyPlace}
+      />
+    </div>
+  ) : (
+    /* DASHBOARD VIEW */
           /* DASHBOARD VIEW */
           <main className="scrollbar-hide" style={{ display: 'flex', flexDirection: 'column', gap: '24px', overflowY: 'auto', paddingRight: isMobile ? '0' : '8px' }}>
             {/* Hero Section - Upcoming Trips */}
