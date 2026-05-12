@@ -305,6 +305,48 @@ const Dashboard = () => {
   const [editingTrip, setEditingTrip] = useState(null);
   const [isLoadingTrips, setIsLoadingTrips] = useState(true);
 
+  // Modal state for logout confirmation
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+  // Handle logout with confirmation
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    navigate('/');
+  };
+
+  const confirmLogout = () => {
+    setShowLogoutModal(true);
+  };
+
+  const cancelLogout = () => {
+    setShowLogoutModal(false);
+  };
+
+  // Handle browser back button
+  useEffect(() => {
+    const handlePopState = (event) => {
+      event.preventDefault();
+      const confirmLeave = window.confirm(
+        'Are you sure you want to leave? You will be logged out and redirected to the login page.'
+      );
+      if (confirmLeave) {
+        localStorage.removeItem('token');
+        navigate('/');
+      } else {
+        // Push the current state back to prevent navigation
+        window.history.pushState(null, '', window.location.pathname);
+      }
+    };
+
+    // Push a dummy state to catch the back button
+    window.history.pushState(null, '', window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [navigate]);
+
   // Check for mobile view
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth <= 768);
@@ -556,6 +598,31 @@ const Dashboard = () => {
     { id: 'shopping', label: 'Shopping', icon: <ShoppingBag size={14} /> }
   ];
 
+  // Modal Styles
+  const modalOverlayStyle = {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backdropFilter: 'blur(4px)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1000,
+  };
+
+  const modalContentStyle = {
+    background: 'var(--card-bg)',
+    borderRadius: '16px',
+    padding: '24px',
+    maxWidth: '400px',
+    width: '90%',
+    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+    border: '1px solid var(--panel-border)',
+  };
+
   return (
     <div style={{ 
       display: 'flex', 
@@ -599,6 +666,69 @@ const Dashboard = () => {
           }
         }
       `}</style>
+
+      {/* Logout Confirmation Modal */}
+      {showLogoutModal && (
+        <div style={modalOverlayStyle}>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            style={modalContentStyle}
+          >
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <div style={{
+                width: '48px',
+                height: '48px',
+                margin: '0 auto 16px',
+                borderRadius: '50%',
+                background: 'rgba(239, 68, 68, 0.1)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+                <LogOut size={24} color="#ef4444" />
+              </div>
+              <h3 style={{ margin: '0 0 8px', color: 'var(--text-color)' }}>Confirm Logout</h3>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                Are you sure you want to log out? You will need to login again to access your trips.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <button
+                onClick={cancelLogout}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--panel-border)',
+                  background: 'var(--card-bg)',
+                  color: 'var(--text-color)',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleLogout}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#ef4444',
+                  color: 'white',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Logout
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
       {/* Glass Navigation Bar */}
       <header className="glass-nav" style={{ 
@@ -683,29 +813,29 @@ const Dashboard = () => {
           </button>
           
           <button 
-  className={(showForm || activeTab === 'new-trip') ? "btn" : "btn-outline"} 
-  onClick={() => { 
-    setActiveTab('new-trip');
-    setShowForm(true); 
-    setEditingTrip(null);  // Make sure this is null
-  }}
-  style={{ 
-    display: 'flex', 
-    alignItems: 'center', 
-    gap: '6px', 
-    padding: '8px 14px',
-    background: (showForm || activeTab === 'new-trip') ? 'var(--primary-color)' : 'transparent',
-    color: (showForm || activeTab === 'new-trip') ? 'white' : 'var(--text-color)',
-    borderColor: (showForm || activeTab === 'new-trip') ? 'transparent' : 'var(--panel-border)'
-  }}
->
-  <PlusCircle size={16} />
-  {!isMobile && <span>New Trip</span>}
-</button>
+            className={(showForm || activeTab === 'new-trip') ? "btn" : "btn-outline"} 
+            onClick={() => { 
+              setActiveTab('new-trip');
+              setShowForm(true); 
+              setEditingTrip(null);
+            }}
+            style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              padding: '8px 14px',
+              background: (showForm || activeTab === 'new-trip') ? 'var(--primary-color)' : 'transparent',
+              color: (showForm || activeTab === 'new-trip') ? 'white' : 'var(--text-color)',
+              borderColor: (showForm || activeTab === 'new-trip') ? 'transparent' : 'var(--panel-border)'
+            }}
+          >
+            <PlusCircle size={16} />
+            {!isMobile && <span>New Trip</span>}
+          </button>
           
           <button 
             className="btn-outline" 
-            onClick={() => { localStorage.removeItem('token'); navigate('/'); }} 
+            onClick={confirmLogout}
             style={{ 
               display: 'flex', 
               alignItems: 'center', 
@@ -723,29 +853,28 @@ const Dashboard = () => {
       </header>
 
       {/* Main Content Area */}
-<div style={{ 
-  display: 'grid', 
-  gridTemplateColumns: (showForm || activeTab === 'new-trip') ? '1fr' : (isMobile ? '1fr' : '2fr 1fr'), 
-  gap: '24px', 
-  flex: 1, 
-  overflow: 'hidden', 
-  padding: '24px'
-}} className="dashboard-grid">
-  
-  {(showForm || activeTab === 'new-trip') ? (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
-      <TripForm 
-        trip={editingTrip} 
-        onSave={handleSaveTrip} 
-        onCancel={() => { setShowForm(false); setEditingTrip(null); setActiveTab('dashboard'); }} 
-        initialLocation={userLocation}
-        explorePlaces={places}
-        selectedNearbyPlace={selectedNearbyPlace}
-        setSelectedNearbyPlace={setSelectedNearbyPlace}
-      />
-    </div>
-  ) : (
-    /* DASHBOARD VIEW */
+      <div style={{ 
+        display: 'grid', 
+        gridTemplateColumns: (showForm || activeTab === 'new-trip') ? '1fr' : (isMobile ? '1fr' : '2fr 1fr'), 
+        gap: '24px', 
+        flex: 1, 
+        overflow: 'hidden', 
+        padding: '24px'
+      }} className="dashboard-grid">
+      
+        {(showForm || activeTab === 'new-trip') ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
+            <TripForm 
+              trip={editingTrip} 
+              onSave={handleSaveTrip} 
+              onCancel={() => { setShowForm(false); setEditingTrip(null); setActiveTab('dashboard'); }} 
+              initialLocation={userLocation}
+              explorePlaces={places}
+              selectedNearbyPlace={selectedNearbyPlace}
+              setSelectedNearbyPlace={setSelectedNearbyPlace}
+            />
+          </div>
+        ) : (
           /* DASHBOARD VIEW */
           <main className="scrollbar-hide" style={{ display: 'flex', flexDirection: 'column', gap: '24px', overflowY: 'auto', paddingRight: isMobile ? '0' : '8px' }}>
             {/* Hero Section - Upcoming Trips */}
