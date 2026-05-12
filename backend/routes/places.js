@@ -1,6 +1,147 @@
 const express = require('express');
 const router = express.Router();
 
+const FSQ_VERSION = '20231010';
+
+function photoUrlFromFsqItem(photo) {
+  if (!photo?.prefix || !photo?.suffix) return null;
+  return `${photo.prefix}original${photo.suffix}`;
+}
+
+function photoFromVenue(venue) {
+  if (!venue?.photos?.groups?.length) return null;
+  for (const g of venue.photos.groups) {
+    if (g.items?.length) return photoUrlFromFsqItem(g.items[0]);
+  }
+  return null;
+}
+
+/** Best-effort: photo for a map pin. Prefer venues/explore + venuePhotos=1 (includes item.photo).
+ *  Avoid venues/{id}/photos — it often returns 402 credits_exhausted on free / low-quota accounts. */
+async function resolveVenuePhoto(lat, lon, name, clientId, clientSecret) {
+  const auth = `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}&v=${FSQ_VERSION}`;
+  const queryName = (name || '').split(',')[0].trim().slice(0, 100);
+
+  const exploreUrl =
+    `https://api.foursquare.com/v2/venues/explore?ll=${lat},${lon}&radius=1200&limit=20&venuePhotos=1&${auth}` +
+    (queryName ? `&query=${encodeURIComponent(queryName)}` : '');
+
+  const exploreRes = await fetch(exploreUrl, { headers: { accept: 'application/json' } });
+  if (!exploreRes.ok) return { photo: null, fsq_id: null };
+  const exData = await exploreRes.json();
+  if (exData.meta?.code && exData.meta.code !== 200) {
+    return { photo: null, fsq_id: null };
+  }
+
+  const items = exData.response?.groups?.[0]?.items || [];
+  if (!items.length) {
+    return resolveVenuePhotoSearchOnly(lat, lon, queryName, auth);
+  }
+
+  const scoreItem = (it) => {
+    const venue = it.venue;
+    if (!venue) return -999;
+    const n = (venue.name || '').toLowerCase();
+    const q = queryName.toLowerCase();
+    let score = 0;
+    if (it.photo || photoFromVenue(venue)) score += 10;
+    if (queryName) {
+      if (q && n.includes(q.slice(0, Math.min(24, q.length)))) score += 6;
+      if (q && q.includes(n.slice(0, Math.min(16, n.length || 0)))) score += 4;
+    }
+    if (venue.location?.distance != null) score += Math.max(0, 4 - venue.location.distance / 400);
+    return score;
+  };
+
+  let best = items[0];
+  let bestScore = scoreItem(best);
+  for (const it of items) {
+    const s = scoreItem(it);
+    if (s > bestScore) {
+      bestScore = s;
+      best = it;
+    }
+  }
+
+  const venue = best?.venue;
+  if (!venue) return { photo: null, fsq_id: null };
+
+  let photoUrl = null;
+  if (best.photo) {
+    photoUrl = `${best.photo.prefix}original${best.photo.suffix}`;
+  } else {
+    photoUrl = photoFromVenue(venue);
+  }
+
+  if (photoUrl) {
+    return { photo: photoUrl, fsq_id: venue.id || null };
+  }
+
+  return resolveVenuePhotoSearchOnly(lat, lon, queryName, auth);
+}
+
+/** Fallback: venues/search (usually no photos; no /photos call to avoid credit errors). */
+async function resolveVenuePhotoSearchOnly(lat, lon, queryName, auth) {
+  let searchUrl = `https://api.foursquare.com/v2/venues/search?ll=${lat},${lon}&radius=800&limit=10&${auth}`;
+  if (queryName) searchUrl += `&query=${encodeURIComponent(queryName)}`;
+
+  const searchRes = await fetch(searchUrl, { headers: { accept: 'application/json' } });
+  if (!searchRes.ok) return { photo: null, fsq_id: null };
+  const data = await searchRes.json();
+  if (data.meta?.code && data.meta.code !== 200) {
+    return { photo: null, fsq_id: null };
+  }
+  const venues = data.response?.venues || [];
+  if (!venues.length) return { photo: null, fsq_id: null };
+
+  let venue = venues[0];
+  if (queryName) {
+    const q = queryName.toLowerCase();
+    let best = venue;
+    let bestScore = -1;
+    for (const v of venues) {
+      const n = (v.name || '').toLowerCase();
+      let score = 0;
+      if (q && n.includes(q.slice(0, Math.min(24, q.length)))) score += 4;
+      if (q && q.includes(n.slice(0, Math.min(16, n.length || 0)))) score += 2;
+      if (v.location?.distance != null) score += Math.max(0, 5 - v.location.distance / 200);
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+    venue = best;
+  }
+
+  const photoUrl = photoFromVenue(venue);
+  return { photo: photoUrl, fsq_id: venue.id || null };
+}
+
+// @route GET /api/places/venue-photo
+// @desc  Resolve a representative Foursquare photo for lat/lon (optional place name for disambiguation)
+router.get('/venue-photo', async (req, res) => {
+  try {
+    const clientId = process.env.FOURSQUARE_CLIENT_ID;
+    const clientSecret = process.env.FOURSQUARE_CLIENT_SECRET;
+    const lat = parseFloat(String(req.query.lat).trim());
+    const lon = parseFloat(String(req.query.lon).trim());
+    const name = req.query.name || '';
+
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({ error: 'Foursquare is not configured', photo: null, fsq_id: null });
+    }
+    if (Number.isNaN(lat) || Number.isNaN(lon)) {
+      return res.status(400).json({ error: 'Valid lat and lon are required', photo: null, fsq_id: null });
+    }
+
+    const result = await resolveVenuePhoto(lat, lon, name, clientId, clientSecret);
+    res.json(result);
+  } catch (error) {
+    console.error('venue-photo error:', error.message);
+    res.status(500).json({ error: error.message, photo: null, fsq_id: null });
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     const clientId = process.env.FOURSQUARE_CLIENT_ID;
@@ -13,7 +154,7 @@ router.get('/', async (req, res) => {
     }
 
     // Using Foursquare V2 API
-    const version = '20231010';
+    const version = FSQ_VERSION;
     const query = req.query.query;
     
     // If we have a query but no lat/lon, we use intent=global for a global search
@@ -80,6 +221,7 @@ router.get('/', async (req, res) => {
     res.json(places);
   } catch (error) {
     console.error('Places API Error:', error.message);
+    res.status(500).json({ error: error.message || 'Places request failed' });
   }
 });
 // @route GET /api/places/wiki

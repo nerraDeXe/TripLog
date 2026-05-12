@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  MapPin, CalendarDays, Navigation, LogOut, Sun, Compass, Trash2, Edit2, 
+  MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2, 
   Plus, Search, Star, Clock, Map, ChevronRight, TrendingUp, Award, Wind, 
   Eye, Thermometer, Droplets, Coffee, Landmark, TreePine, ShoppingBag, 
   Utensils, Building2, Sunset, CloudRain, CloudSnow, Cloud, Sparkles,
@@ -11,20 +11,67 @@ import TripForm from '../components/TripForm';
 import { useSettings } from '../contexts/SettingsContext';
 import { motion, AnimatePresence } from 'framer-motion';
 
+const API_BASE = 'http://localhost:5000';
+
+/** Attach Foursquare venue photos to trip locations that don't have one yet (Nominatim pins, etc.). */
+async function enrichTripsWithVenuePhotos(trips) {
+  return Promise.all(
+    trips.map(async (trip) => {
+      if (!trip.locations?.length) return trip;
+      const locations = [];
+      for (const loc of trip.locations) {
+        if (loc.photo) {
+          locations.push(loc);
+          continue;
+        }
+        const lat = loc.lat ?? loc.coordinates?.lat;
+        const lon = loc.lon ?? loc.coordinates?.lon;
+        if (lat == null || lon == null || Number.isNaN(Number(lat)) || Number.isNaN(Number(lon))) {
+          locations.push(loc);
+          continue;
+        }
+        try {
+          const namePart = (loc.name || '').split(',')[0].trim();
+          const q = new URLSearchParams({ lat: String(lat), lon: String(lon), name: namePart });
+          const res = await fetch(`${API_BASE}/api/places/venue-photo?${q}`);
+          const data = await res.json().catch(() => ({}));
+          if (!data?.photo) {
+            locations.push(loc);
+            continue;
+          }
+          locations.push({ ...loc, photo: data.photo, ...(data.fsq_id ? { fsq_id: data.fsq_id } : {}) });
+        } catch {
+          locations.push(loc);
+        }
+      }
+      return { ...trip, locations };
+    })
+  );
+}
+
+const CAROUSEL_ROTATE_MS = 10000;
+
 const ImageCarousel = ({ locations, style }) => {
-  const photos = locations?.filter(loc => loc.photo).map(loc => loc.photo) || [];
+  const photoUrls = useMemo(
+    () => (locations || []).map((loc) => loc.photo).filter(Boolean),
+    [locations]
+  );
+  const photoFingerprint = useMemo(() => photoUrls.join('|'), [photoUrls]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
-    if (photos.length > 1) {
-      const interval = setInterval(() => {
-        setCurrentIndex(prev => (prev + 1) % photos.length);
-      }, 5000);
-      return () => clearInterval(interval);
-    }
-  }, [photos.length]);
+    setCurrentIndex(0);
+  }, [photoFingerprint]);
 
-  if (photos.length === 0) return (
+  useEffect(() => {
+    if (photoUrls.length <= 1) return undefined;
+    const interval = setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % photoUrls.length);
+    }, CAROUSEL_ROTATE_MS);
+    return () => clearInterval(interval);
+  }, [photoUrls.length]);
+
+  if (photoUrls.length === 0) return (
     <div style={{ 
       ...style, 
       background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
@@ -40,11 +87,11 @@ const ImageCarousel = ({ locations, style }) => {
 
   return (
     <div style={{ position: 'relative', overflow: 'hidden', ...style }}>
-      {photos.map((photo, i) => (
+      {photoUrls.map((photo, i) => (
         <img 
-          key={i}
+          key={`${photo}-${i}`}
           src={photo} 
-          alt={`Location ${i}`} 
+          alt="" 
           style={{ 
             width: '100%', 
             height: '100%', 
@@ -53,7 +100,7 @@ const ImageCarousel = ({ locations, style }) => {
             top: 0, 
             left: 0, 
             opacity: i === currentIndex ? 1 : 0, 
-            transition: 'opacity 1s ease-in-out',
+            transition: 'opacity 1.35s ease-in-out',
             filter: 'brightness(0.85)'
           }} 
         />
@@ -67,7 +114,7 @@ const ImageCarousel = ({ locations, style }) => {
         background: 'linear-gradient(to top, rgba(0,0,0,0.6), rgba(0,0,0,0))',
         pointerEvents: 'none'
       }} />
-      {photos.length > 1 && (
+      {photoUrls.length > 1 && (
         <div style={{
           position: 'absolute',
           bottom: '10px',
@@ -77,7 +124,7 @@ const ImageCarousel = ({ locations, style }) => {
           gap: '6px',
           zIndex: 2
         }}>
-          {photos.map((_, i) => (
+          {photoUrls.map((_, i) => (
             <div
               key={i}
               style={{
@@ -85,7 +132,7 @@ const ImageCarousel = ({ locations, style }) => {
                 height: '6px',
                 borderRadius: '3px',
                 background: i === currentIndex ? 'white' : 'rgba(255,255,255,0.5)',
-                transition: 'all 0.3s ease'
+                transition: 'all 0.45s ease'
               }}
             />
           ))}
@@ -286,7 +333,7 @@ const EmptyState = ({ type, onCreateTrip }) => {
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const { unitSystem } = useSettings();
+  const { unitSystem, isDarkMode, toggleDarkMode } = useSettings();
   const [userLocation, setUserLocation] = useState(null);
   const [weather, setWeather] = useState(null);
   const [places, setPlaces] = useState(null);
@@ -416,6 +463,9 @@ const Dashboard = () => {
           return { ...trip, totalDistance };
         });
         setTrips(tripsWithDistance);
+        enrichTripsWithVenuePhotos(tripsWithDistance)
+          .then((enriched) => setTrips(enriched))
+          .catch(() => {});
       }
     } catch (err) {
       console.error('Failed to fetch trips', err);
@@ -465,31 +515,35 @@ const Dashboard = () => {
 
   const handleSaveTrip = async (tripData) => {
     const token = localStorage.getItem('token');
-    try {
-      const method = editingTrip ? 'PUT' : 'POST';
-      const url = editingTrip ? `http://localhost:5000/api/trips/${editingTrip._id}` : 'http://localhost:5000/api/trips';
-      
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(tripData)
-      });
-      
-      if (res.ok) {
-        setShowForm(false);
-        setEditingTrip(null);
-        setActiveTab('dashboard');
-        fetchTrips(token);
-      } else {
-        alert("Failed to save trip");
+    const method = editingTrip ? 'PUT' : 'POST';
+    const url = editingTrip ? `http://localhost:5000/api/trips/${editingTrip._id}` : 'http://localhost:5000/api/trips';
+
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(tripData)
+    });
+
+    if (!res.ok) {
+      let msg = 'Failed to save trip';
+      try {
+        const j = await res.json();
+        msg = j.message || j.error || msg;
+      } catch {
+        try {
+          msg = (await res.text()) || msg;
+        } catch { /* ignore */ }
       }
-    } catch (err) {
-      console.error(err);
-      alert("Error saving trip");
+      throw new Error(msg);
     }
+
+    setShowForm(false);
+    setEditingTrip(null);
+    setActiveTab('dashboard');
+    fetchTrips(token);
   };
 
   const handleDeleteTrip = async (id, e) => {
@@ -653,9 +707,11 @@ const Dashboard = () => {
           scrollbar-width: none;
         }
         .glass-nav {
+          -webkit-backdrop-filter: blur(20px);
           backdrop-filter: blur(20px);
-          background: var(--glass-bg, rgba(255, 255, 255, 0.8));
+          background: var(--glass-bg);
           border-bottom: 1px solid var(--panel-border);
+          box-shadow: var(--header-shadow);
         }
         @media (max-width: 768px) {
           .sidebar {
@@ -835,6 +891,24 @@ const Dashboard = () => {
           
           <button 
             className="btn-outline" 
+            onClick={toggleDarkMode}
+            style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              gap: '6px', 
+              padding: '8px 12px',
+              borderColor: 'var(--panel-border)', 
+              color: 'var(--text-color)' 
+            }}
+            title="Toggle Dark Mode"
+          >
+            {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+            {!isMobile && <span>{isDarkMode ? 'Light' : 'Dark'}</span>}
+          </button>
+
+          <button 
+            className="btn-outline" 
             onClick={confirmLogout}
             style={{ 
               display: 'flex', 
@@ -928,7 +1002,7 @@ const Dashboard = () => {
               {isLoadingTrips ? (
                 <div style={{ display: 'flex', gap: '16px', overflowX: 'auto' }}>
                   {[1, 2, 3].map(i => (
-                    <div key={i} style={{ minWidth: '280px' }}>
+                    <div key={i} style={{ width: '300px', minWidth: '300px', flexShrink: 0 }}>
                       <SkeletonLoader type="card" />
                     </div>
                   ))}
@@ -947,8 +1021,9 @@ const Dashboard = () => {
                         transition={{ delay: index * 0.1 }}
                         onClick={() => { setEditingTrip(trip); setShowForm(true); }}
                         style={{ 
-                          minWidth: '300px', 
-                          flex: 1,
+                          width: '300px',
+                          minWidth: '300px',
+                          flexShrink: 0,
                           position: 'relative',
                           cursor: 'pointer',
                           borderRadius: '16px',

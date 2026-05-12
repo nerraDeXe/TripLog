@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext } from 'react';
+import React, { createContext, useState, useContext, useEffect } from 'react';
 
 const SettingsContext = createContext();
 
@@ -6,6 +6,23 @@ export const SettingsProvider = ({ children }) => {
   const [unitSystem, setUnitSystem] = useState(() => {
     return localStorage.getItem('unitSystem') || 'metric'; // 'metric' or 'imperial'
   });
+
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    return localStorage.getItem('darkMode') === 'true';
+  });
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.body.classList.add('dark');
+    } else {
+      document.body.classList.remove('dark');
+    }
+    localStorage.setItem('darkMode', isDarkMode);
+  }, [isDarkMode]);
+
+  const toggleDarkMode = () => {
+    setIsDarkMode(prev => !prev);
+  };
 
   const updateUnitSystem = (system) => {
     setUnitSystem(system);
@@ -27,7 +44,7 @@ export const SettingsProvider = ({ children }) => {
   };
 
   return (
-    <SettingsContext.Provider value={{ unitSystem, updateUnitSystem, formatDistance, formatDuration }}>
+    <SettingsContext.Provider value={{ unitSystem, updateUnitSystem, formatDistance, formatDuration, isDarkMode, toggleDarkMode }}>
       {children}
     </SettingsContext.Provider>
   );

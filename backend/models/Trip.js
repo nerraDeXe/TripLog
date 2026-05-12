@@ -14,7 +14,8 @@ const TripSchema = new mongoose.Schema({
     name: String,
     lat: Number,
     lon: Number,
-    photo: String
+    photo: String,
+    fsq_id: String,
   }],
   startDate: {
     type: Date,
