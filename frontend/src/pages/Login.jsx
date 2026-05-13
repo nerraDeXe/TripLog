@@ -145,15 +145,7 @@
           </p>
           
           {message.text && (
-            <div style={{
-              marginBottom: '20px',
-              padding: '12px',
-              backgroundColor: message.type === 'error' ? '#f8d7da' : '#d4edda',
-              color: message.type === 'error' ? '#721c24' : '#155724',
-              borderRadius: '4px',
-              fontSize: '0.9rem',
-              border: `1px solid ${message.type === 'error' ? '#f5c6cb' : '#c3e6cb'}`,
-            }}>
+            <div className={`login-message login-message--${message.type}`}>
               {message.text}
             </div>
           )}
@@ -298,7 +290,7 @@
     button:active {
       transform: scale(0.98);
     }
-    as
+
     button:disabled {
       opacity: 0.6;
       cursor: not-allowed;

@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { 
   MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, 
   Info, Calendar, CheckCircle, Navigation, Heart, ArrowLeft, ArrowRight, 
-  Maximize2, Minimize2, Car, CloudRain, Sun, Cloud, Loader, Download, 
+  Car, CloudRain, Sun, Cloud, Loader, Download, 
   Moon, Coffee, Utensils, Camera, LocateFixed, GripVertical, Users, 
   Share2, AlertTriangle, Umbrella, Clock, UtensilsCrossed, Coffee as CoffeeIcon,
   Building, TreePine, Landmark, Mountain, Eye, Thermometer, Droplets,
@@ -421,7 +421,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   });
   
   const [activeTab, setActiveTab] = useState('locations');
-  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notification, setNotification] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -466,6 +465,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [exploreLoading, setExploreLoading] = useState(false);
   const [exploreHasMore, setExploreHasMore] = useState(true);
   const [exploreCategory, setExploreCategory] = useState('all');
+  const [exploreNotice, setExploreNotice] = useState(null);
 
   // Itinerary place search state
   const [itinSearchQuery, setItinSearchQuery] = useState({});
@@ -896,43 +896,97 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
 
   const fetchExplorePlaces = (offset = 0, append = false) => {
     const validLocations = locations.filter(isValidLocation);
-    if (validLocations.length === 0) return;
+    if (validLocations.length === 0) {
+      setExploreLoading(false);
+      return;
+    }
     const lastLoc = validLocations[validLocations.length - 1];
-    if (!lastLoc.lat || !lastLoc.lon) return;
+    if (!lastLoc.lat || !lastLoc.lon) {
+      setExploreLoading(false);
+      return;
+    }
     setExploreLoading(true);
+    if (!append) {
+      setExploreNotice(null);
+    }
     fetch(`http://localhost:5000/api/places?lat=${lastLoc.lat}&lon=${lastLoc.lon}&radius=${exploreRange}&offset=${offset}`)
-      .then(res => res.json())
-      .then(data => {
-        if (!data.error && Array.isArray(data)) {
-          let filteredData = data;
-          if (exploreCategory !== 'all') {
-            filteredData = data.filter(p => p.category?.toLowerCase().includes(exploreCategory.toLowerCase()));
-          }
-          filteredData = filteredData.filter(p => p.lat && p.lon);
-          filteredData = filteredData.map(p => ({
-            ...p,
-            markerCategory: p.category?.toLowerCase().includes('restaurant') ? 'restaurant' :
-                            p.category?.toLowerCase().includes('cafe') ? 'cafe' :
-                            p.category?.toLowerCase().includes('museum') ? 'museum' :
-                            p.category?.toLowerCase().includes('park') ? 'park' :
-                            p.category?.toLowerCase().includes('hotel') ? 'hotel' : 'attraction'
-          }));
-          if (append) {
-            setLocalExplorePlaces(prev => [...prev, ...filteredData]);
-          } else {
-            setLocalExplorePlaces(filteredData);
-          }
-          setShowExplorePlaces(true);
-          setExploreHasMore(data.length >= 10);
+      .then(async (res) => {
+        let data;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
         }
+        if (!res.ok) {
+          const msg =
+            (data && typeof data.error === 'string' && data.error) ||
+            `Could not load nearby places (${res.status}).`;
+          if (!append) {
+            setLocalExplorePlaces([]);
+          }
+          setExploreNotice(msg);
+          setShowExplorePlaces(true);
+          setExploreHasMore(false);
+          return;
+        }
+        if (!Array.isArray(data)) {
+          if (!append) {
+            setLocalExplorePlaces([]);
+          }
+          setExploreNotice('Could not load nearby places.');
+          setShowExplorePlaces(true);
+          setExploreHasMore(false);
+          return;
+        }
+        let filteredData = data;
+        if (exploreCategory !== 'all') {
+          filteredData = data.filter(p => p.category?.toLowerCase().includes(exploreCategory.toLowerCase()));
+        }
+        filteredData = filteredData.filter(p => p.lat && p.lon);
+        filteredData = filteredData.map(p => ({
+          ...p,
+          markerCategory: p.category?.toLowerCase().includes('restaurant') ? 'restaurant' :
+                          p.category?.toLowerCase().includes('cafe') ? 'cafe' :
+                          p.category?.toLowerCase().includes('museum') ? 'museum' :
+                          p.category?.toLowerCase().includes('park') ? 'park' :
+                          p.category?.toLowerCase().includes('hotel') ? 'hotel' : 'attraction'
+        }));
+        if (append) {
+          setLocalExplorePlaces(prev => [...prev, ...filteredData]);
+          if (filteredData.length > 0) {
+            setExploreNotice(null);
+          }
+        } else {
+          setLocalExplorePlaces(filteredData);
+          if (filteredData.length === 0) {
+            setExploreNotice(
+              data.length === 0
+                ? 'No nearby places were found for this location.'
+                : 'No places match this category. Try "All" or another category.'
+            );
+          } else {
+            setExploreNotice(null);
+          }
+        }
+        setShowExplorePlaces(true);
+        setExploreHasMore(data.length >= 10);
       })
-      .catch(err => console.error("Dynamic Explore Error", err))
+      .catch((err) => {
+        console.error('Dynamic Explore Error', err);
+        if (!append) {
+          setLocalExplorePlaces([]);
+        }
+        setExploreNotice('Could not load nearby places. Check your connection and try again.');
+        setShowExplorePlaces(true);
+        setExploreHasMore(false);
+      })
       .finally(() => setExploreLoading(false));
   };
 
   useEffect(() => {
     if (locations.length > 0) {
       setExploreOffset(0);
+      setExploreLoading(true);
       fetchExplorePlaces(0, false);
     }
   }, [locations, exploreRange, exploreCategory]);
@@ -1133,14 +1187,27 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
 
   const getMapUrl = () => {
     if (mapType === 'satellite') {
-      return "https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}";
-    } else if (mapType === 'terrain') {
-      return "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png";
-    } else if (isDarkMode) {
-      return "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-    } else {
-      return "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
+      // Esri World Imagery — works with Leaflet ({y}/{x} order per ArcGIS tile scheme)
+      return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
     }
+    if (mapType === 'terrain') {
+      // Official OpenTopoMap endpoint (no {s}. subdomain — those hosts often fail)
+      return 'https://tile.opentopomap.org/{z}/{x}/{y}.png';
+    }
+    if (isDarkMode) {
+      return 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+    }
+    return 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  };
+
+  const getMapAttribution = () => {
+    if (mapType === 'satellite') {
+      return 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+    }
+    if (mapType === 'terrain') {
+      return 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="http://viewfinderpanoramas.org">SRTM</a> | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)';
+    }
+    return '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
   };
 
   const getMarkerColorByCategory = (category) => {
@@ -1295,6 +1362,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
       background: 'var(--bg-color)',
       gap: '16px',
       boxSizing: 'border-box',
+      alignItems: 'stretch',
     }}>
       {/* Sidebar — match dashboard widget (.panel) treatment */}
       <div
@@ -1317,11 +1385,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         {/* Sidebar Toggle Button */}
         <button
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          title={sidebarCollapsed ? 'Expand trip panel' : 'Collapse trip panel'}
           style={{
             position: 'absolute',
-            right: '10px',
-            top: '50%',
-            transform: 'translateY(-50%)',
+            right: '6px',
+            bottom: '20px',
+            top: 'auto',
+            transform: 'none',
             width: '24px',
             height: '48px',
             backgroundColor: 'var(--panel-bg)',
@@ -1787,12 +1857,14 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   {/* Search */}
                   <div style={{ position: 'relative' }}>
                     <div style={{ position: 'relative' }}>
-                      <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                      <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none', zIndex: 1 }} />
                       <input
                         style={{ 
-                          paddingLeft: '36px',
                           width: '100%',
+                          boxSizing: 'border-box',
                           padding: '12px',
+                          paddingLeft: '40px',
+                          paddingRight: searchLoading ? '40px' : '12px',
                           border: `1px solid ${'var(--panel-border)'}`,
                           borderRadius: '8px',
                           background: 'var(--panel-bg)',
@@ -2470,28 +2542,33 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         )}
       </div>
 
-      {/* Map Area — framed like dashboard widgets */}
+      {/* Map Area — same height as trip panel; rounded corners via .panel */}
       <div
-        className={isMapFullscreen ? undefined : 'panel'}
+        className="panel"
         style={{
         flex: 1,
+        minHeight: 0,
+        height: '100%',
+        alignSelf: 'stretch',
         position: 'relative',
-        margin: isMapFullscreen ? 0 : '12px 0 0 0',
-        borderRadius: isMapFullscreen ? 0 : '16px',
+        borderRadius: '16px',
         overflow: 'hidden',
-        transition: 'all 0.3s',
+        display: 'flex',
+        flexDirection: 'column',
       }}
       >
         <MapContainer
           center={mapCenter}
           zoom={13}
           scrollWheelZoom={true}
-          style={{ height: '100%', width: '100%' }}
+          style={{ flex: 1, minHeight: 0, height: '100%', width: '100%' }}
           key={`map-${mapCenter[0]}-${mapCenter[1]}`}
         >
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            key={`${mapType}-${isDarkMode}`}
+            attribution={getMapAttribution()}
             url={getMapUrl()}
+            {...(mapType === 'terrain' ? { maxNativeZoom: 17 } : {})}
           />
           <RecenterMap location={mapCenter} />
           
@@ -2877,7 +2954,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         </div>
 
         {/* Explore Nearby Panel */}
-        {showExplorePlaces && localExplorePlaces.length > 0 && locations.length > 0 && (
+        {showExplorePlaces && locations.length > 0 && (
           <div style={{
             position: 'absolute',
             bottom: '20px',
@@ -2893,20 +2970,31 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           }}>
             <div style={{
               padding: '16px',
-              background: '#047857',
-              color: 'white',
+              background: isDarkMode
+                ? 'linear-gradient(135deg, #0f172a 0%, #134e4a 50%, #115e59 100%)'
+                : 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 50%, #a7f3d0 100%)',
+              color: isDarkMode ? '#ecfdf5' : '#064e3b',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Compass size={20} />
-                <h3 style={{ margin: 0, fontSize: '1rem' }}>Explore Nearby</h3>
-                <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>Click any pin to add</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                <Compass size={20} style={{ flexShrink: 0 }} />
+                <h3 style={{ margin: 0, fontSize: '1rem', color: 'inherit' }}>Explore Nearby</h3>
+                <span style={{ fontSize: '0.7rem', opacity: 0.85, color: 'inherit' }}>Click any pin to add</span>
               </div>
               <button
+                type="button"
                 onClick={() => setShowExplorePlaces(false)}
-                style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer' }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  opacity: 0.9,
+                  flexShrink: 0
+                }}
+                title="Close panel"
               >
                 <X size={20} />
               </button>
@@ -2917,13 +3005,18 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               {['all', 'restaurant', 'cafe', 'museum', 'park', 'hotel'].map(cat => (
                 <button
                   key={cat}
+                  type="button"
                   onClick={() => setExploreCategory(cat)}
                   style={{
                     padding: '4px 10px',
                     borderRadius: '20px',
-                    border: '1px solid #10B981',
-                    background: exploreCategory === cat ? '#D1FAE5' : 'transparent',
-                    color: exploreCategory === cat ? '#047857' : ('var(--text-muted)'),
+                    border: `1px solid ${isDarkMode ? 'var(--primary-color)' : '#10B981'}`,
+                    background: exploreCategory === cat
+                      ? (isDarkMode ? 'rgba(16, 185, 129, 0.28)' : '#D1FAE5')
+                      : 'transparent',
+                    color: exploreCategory === cat
+                      ? (isDarkMode ? '#a7f3d0' : '#047857')
+                      : 'var(--text-muted)',
                     cursor: 'pointer',
                     fontSize: '0.7rem',
                     fontWeight: exploreCategory === cat ? 600 : 400,
@@ -2945,6 +3038,32 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
 
             {/* Places List */}
             <div style={{ maxHeight: '280px', overflowY: 'auto', padding: '12px' }}>
+              {exploreLoading && localExplorePlaces.length === 0 && (
+                <div style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '12px',
+                  padding: '32px 16px',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.85rem'
+                }}>
+                  <Loader size={28} className="spin" style={{ color: 'var(--primary-color)' }} />
+                  Finding nearby places…
+                </div>
+              )}
+              {!exploreLoading && localExplorePlaces.length === 0 && exploreNotice && (
+                <div style={{
+                  padding: '20px 12px',
+                  textAlign: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5
+                }}>
+                  {exploreNotice}
+                </div>
+              )}
               {localExplorePlaces.map((place, idx) => {
                 const CategoryIcon = getCategoryIcon(place.category);
                 return (
@@ -3018,8 +3137,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               })}
             </div>
 
-            {exploreHasMore && (
+            {exploreHasMore && localExplorePlaces.length > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   const newOffset = exploreOffset + 10;
                   setExploreOffset(newOffset);
@@ -3029,10 +3149,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 style={{
                   width: '100%',
                   padding: '12px',
-                  background: '#D1FAE5',
+                  background: isDarkMode ? 'rgba(16, 185, 129, 0.15)' : '#D1FAE5',
                   border: 'none',
                   borderTop: `1px solid ${'var(--panel-border)'}`,
-                  cursor: 'pointer',
+                  cursor: exploreLoading ? 'wait' : 'pointer',
                   color: 'var(--primary-color)',
                   fontWeight: 500,
                   display: 'flex',
@@ -3048,26 +3168,38 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
           </div>
         )}
 
-        {/* Map Controls */}
-        <div style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 1000, display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        {/* Reopen Explore Nearby when panel was closed */}
+        {!showExplorePlaces && locations.length > 0 && (
           <button
-            onClick={() => setIsMapFullscreen(!isMapFullscreen)}
+            type="button"
+            onClick={() => setShowExplorePlaces(true)}
             style={{
-              background: 'var(--panel-bg)',
-              border: 'none',
-              borderRadius: '10px',
-              padding: '10px',
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+              position: 'absolute',
+              bottom: '20px',
+              right: '20px',
+              zIndex: 1000,
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary-color)'
+              gap: '8px',
+              padding: '10px 16px',
+              borderRadius: '999px',
+              border: '1px solid var(--panel-border)',
+              background: 'var(--panel-bg)',
+              color: 'var(--text-color)',
+              boxShadow: 'var(--panel-shadow, 0 4px 16px rgba(0,0,0,0.12))',
+              cursor: 'pointer',
+              fontSize: '0.85rem',
+              fontWeight: 600
             }}
+            title="Show Explore Nearby"
           >
-            {isMapFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            <Compass size={18} style={{ color: 'var(--primary-color)' }} />
+            Explore Nearby
           </button>
-          
+        )}
+
+        {/* Map Controls */}
+        <div style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 1000, display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {/* Recenter Button */}
           <button
             onClick={() => {

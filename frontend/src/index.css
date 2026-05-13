@@ -13,6 +13,19 @@
   /* Sticky / glass headers (Dashboard nav, etc.) */
   --glass-bg: rgba(255, 255, 255, 0.82);
   --header-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 4px 24px rgba(15, 23, 42, 0.06);
+  --input-bg: #ffffff;
+  --input-border: #bbf7d0;
+  --input-placeholder: #64748b;
+  --alert-error-bg: #f8d7da;
+  --alert-error-fg: #721c24;
+  --alert-error-border: #f5c6cb;
+  --alert-success-bg: #d4edda;
+  --alert-success-fg: #155724;
+  --alert-success-border: #c3e6cb;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-thumb-hover: #64748b;
+  --scrollbar-track: #e2e8f0;
+  color-scheme: light;
 }
 
 body.dark {
@@ -27,6 +40,23 @@ body.dark {
   --panel-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
   --glass-bg: rgba(15, 23, 42, 0.78);
   --header-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 32px rgba(0, 0, 0, 0.35);
+  --input-bg: #0f172a;
+  --input-border: #475569;
+  --input-placeholder: #94a3b8;
+  --alert-error-bg: rgba(127, 29, 29, 0.35);
+  --alert-error-fg: #fecaca;
+  --alert-error-border: #991b1b;
+  --alert-success-bg: rgba(6, 78, 59, 0.45);
+  --alert-success-fg: #a7f3d0;
+  --alert-success-border: #047857;
+}
+
+/* Document + native UI scrollbars follow app dark mode (class is on <body>) */
+html:has(body.dark) {
+  color-scheme: dark;
+  --scrollbar-thumb: #475569;
+  --scrollbar-thumb-hover: #94a3b8;
+  --scrollbar-track: #0f172a;
 }
 
 * {
@@ -41,6 +71,32 @@ body {
   color: var(--text-color);
   min-height: 100vh;
   overflow-x: hidden;
+}
+
+/* Scrollbars: Firefox (scrollbar-color) + Chrome / Edge / Safari (webkit) */
+html,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 .panel {
@@ -102,14 +158,65 @@ h1, h2, h3 {
   width: 100%;
   padding: 12px;
   margin-bottom: 16px;
-  background: #ffffff;
-  border: 1px solid #bbf7d0;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   color: var(--text-color);
-  transition: border-color 0.3s;
+  transition: border-color 0.3s, background-color 0.2s;
+}
+
+.input-field::placeholder {
+  color: var(--input-placeholder);
 }
 
 .input-field:focus {
   outline: none;
   border-color: var(--primary-color);
+}
+
+/* Override Chrome / Edge autofill (otherwise yellow / light background) */
+.input-field:-webkit-autofill,
+.input-field:-webkit-autofill:hover,
+.input-field:-webkit-autofill:focus,
+.input-field:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--text-color) !important;
+  caret-color: var(--text-color);
+  -webkit-box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  border: 1px solid var(--input-border) !important;
+  transition: background-color 99999s ease-out;
+}
+
+.input-field:-webkit-autofill:focus {
+  border-color: var(--primary-color) !important;
+}
+
+/* Firefox autofill (supported in recent versions) */
+.input-field:-moz-autofill {
+  filter: none;
+  background-color: var(--input-bg);
+  color: var(--text-color);
+}
+
+/* Login / form feedback banners */
+.login-message {
+  margin-bottom: 20px;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  border: 1px solid var(--alert-border);
+  background-color: var(--alert-bg);
+  color: var(--alert-fg);
+}
+
+.login-message--error {
+  --alert-bg: var(--alert-error-bg);
+  --alert-fg: var(--alert-error-fg);
+  --alert-border: var(--alert-error-border);
+}
+
+.login-message--success {
+  --alert-bg: var(--alert-success-bg);
+  --alert-fg: var(--alert-success-fg);
+  --alert-border: var(--alert-success-border);
 }
