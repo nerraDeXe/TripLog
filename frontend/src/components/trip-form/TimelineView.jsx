@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigation, GripVertical, Hotel, Eye, Calendar, Car } from 'lucide-react';
-import { getPlaceSummary, getRouteLegColor } from '../../utils/tripHelpers';
+import { getPlaceSummary, getRouteLegColor, getLocalDateString, formatLocalDateReadable } from '../../utils/tripHelpers';
 
 export const TimelineView = ({
   locations, setLocations,
@@ -35,19 +35,33 @@ export const TimelineView = ({
           opacity: 0.3
         }} />
         
-        {locations.map((loc, idx) => (
-          <div 
-            key={idx} 
-            draggable={isEditMode}
-            onDragStart={(e) => isEditMode && handleDragStart(e, idx)}
-            onDragOver={isEditMode ? handleDragOver : (e) => e.preventDefault()}
-            onDrop={(e) => isEditMode && handleDrop(e, idx)}
-            style={{ 
-              marginBottom: idx < locations.length - 1 ? '24px' : '0', 
-              position: 'relative',
-              cursor: isEditMode ? 'grab' : 'default'
-            }}
-          >
+        {locations.map((loc, idx) => {
+          const hasSameDateSiblings = (l) => {
+            const lDateStr = getLocalDateString(l.date);
+            if (!lDateStr) return false;
+            return locations.filter(item => getLocalDateString(item.date) === lDateStr).length > 1;
+          };
+          const isDraggable = isEditMode && (!getLocalDateString(loc.date) || hasSameDateSiblings(loc));
+
+          return (
+            <div 
+              key={idx} 
+              draggable={isDraggable ? true : undefined}
+              onDragStart={(e) => {
+                if (isDraggable) {
+                  handleDragStart(e, idx);
+                } else {
+                  e.preventDefault();
+                }
+              }}
+              onDragOver={isEditMode ? (e) => handleDragOver(e, idx) : (e) => e.preventDefault()}
+              onDrop={(e) => isEditMode && handleDrop(e, idx)}
+              style={{ 
+                marginBottom: idx < locations.length - 1 ? '24px' : '0', 
+                position: 'relative',
+                cursor: isDraggable ? 'grab' : 'default'
+              }}
+            >
             <div style={{
               position: 'absolute',
               left: '-22px',
@@ -120,7 +134,7 @@ export const TimelineView = ({
                       <span>Hotels</span>
                     </button>
                   )}
-                  <GripVertical size={16} style={{ color: '#64748b', cursor: 'grab' }} />
+                  {isDraggable && <GripVertical size={16} style={{ color: '#64748b', cursor: 'grab', pointerEvents: 'none' }} />}
                 </div>
               </div>
               
@@ -179,11 +193,61 @@ export const TimelineView = ({
                     type="date"
                     min={startDate}
                     max={endDate}
-                    value={loc.date ? (typeof loc.date === 'string' ? loc.date.substring(0, 10) : new Date(loc.date).toISOString().substring(0, 10)) : ''}
+                    value={getLocalDateString(loc.date)}
                     onChange={(e) => {
                       const newLocs = [...locations];
                       newLocs[idx] = { ...newLocs[idx], date: e.target.value };
-                      setLocations(newLocs);
+                      
+                      // Separate dated and undated
+                      const dated = [];
+                      const undated = [];
+                      newLocs.forEach((loc, index) => {
+                        if (loc.date) {
+                          dated.push({ loc, index });
+                        } else {
+                          undated.push({ loc, index });
+                        }
+                      });
+
+                      // Sort dated items chronologically
+                      dated.sort((a, b) => {
+                        const timeA = new Date(a.loc.date).getTime() || 0;
+                        const timeB = new Date(b.loc.date).getTime() || 0;
+                        if (timeA !== timeB) {
+                          return timeA - timeB;
+                        }
+                        return a.index - b.index; // stable sort
+                      });
+
+                      // Combine them back
+                      const sortedLocs = [...dated.map(d => d.loc), ...undated.map(u => u.loc)];
+
+                      // Check if order has changed between newLocs and sortedLocs
+                      let hasOrderChanged = false;
+                      for (let i = 0; i < newLocs.length; i++) {
+                        if (
+                          sortedLocs[i].name !== newLocs[i].name ||
+                          sortedLocs[i].lat !== newLocs[i].lat ||
+                          sortedLocs[i].lon !== newLocs[i].lon
+                        ) {
+                          hasOrderChanged = true;
+                          break;
+                        }
+                      }
+
+                      if (hasOrderChanged) {
+                        const confirmReorder = window.confirm(
+                          "This date change will alter the chronological order of your destinations. Would you like to automatically reorder the timeline? (Canceling will discard the date change)"
+                        );
+                        if (confirmReorder) {
+                          setLocations(sortedLocs);
+                        } else {
+                          // Keep current locations (discard the date change)
+                          setLocations([...locations]);
+                        }
+                      } else {
+                        setLocations(newLocs);
+                      }
                     }}
                     style={{
                       padding: '4px 8px',
@@ -197,7 +261,7 @@ export const TimelineView = ({
                   />
                 ) : (
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-color)', fontWeight: 500 }}>
-                    {loc.date ? new Date(loc.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'No date set'}
+                    {loc.date ? formatLocalDateReadable(loc.date) : 'No date set'}
                   </span>
                 )}
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Date of visit</span>
@@ -223,7 +287,8 @@ export const TimelineView = ({
               {renderHotelSearchDrawer && renderHotelSearchDrawer(loc, idx)}
             </div>
           </div>
-        ))}
+        );
+      })}
       </div>
     </div>
   );

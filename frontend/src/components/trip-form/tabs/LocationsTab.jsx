@@ -1,6 +1,6 @@
 import React from 'react';
 import { Search, Calendar, MapPin, GripVertical, Hotel, Info, Heart, Trash2, Navigation, Car, Coffee, UtensilsCrossed, Camera } from 'lucide-react';
-import { getPlaceSummary, getRouteLegColor } from '../../../utils/tripHelpers';
+import { getPlaceSummary, getRouteLegColor, getLocalDateString, formatLocalDateReadableShort } from '../../../utils/tripHelpers';
 
 export const LocationsTab = ({
   locations, setLocations,
@@ -147,102 +147,141 @@ export const LocationsTab = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {locations.map((loc, idx) => (
-              <div key={idx} style={{ display: 'flex', flexDirection: 'column' }}>
-                <div
-                  draggable={isEditMode}
-                  onDragStart={(e) => isEditMode && handleDragStart(e, idx)}
-                  onDragOver={isEditMode ? handleDragOver : (e) => e.preventDefault()}
-                  onDrop={(e) => isEditMode && handleDrop(e, idx)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '12px',
-                    background: 'var(--panel-bg)',
-                    borderRadius: '8px',
-                    border: `1px solid var(--panel-border)`,
-                    cursor: isEditMode ? 'grab' : 'default'
-                  }}
-                  onMouseEnter={() => setHoveredMarker(idx)}
-                  onMouseLeave={() => setHoveredMarker(null)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
-                    {isEditMode && <GripVertical size={16} style={{ color: '#64748b', flexShrink: 0 }} />}
-                    <div style={{
-                      width: '28px',
-                      height: '28px',
-                      flexShrink: 0,
-                      background: weatherData[loc.name]?.gradient || 'var(--primary-color)',
-                      borderRadius: '50%',
+            {locations.map((loc, idx) => {
+              const hasSameDateSiblings = (l) => {
+                const lDateStr = getLocalDateString(l.date);
+                if (!lDateStr) return false;
+                return locations.filter(item => getLocalDateString(item.date) === lDateStr).length > 1;
+              };
+              const isDraggable = isEditMode && (!getLocalDateString(loc.date) || hasSameDateSiblings(loc));
+
+              return (
+                <div key={idx} style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div
+                    draggable={isDraggable ? true : undefined}
+                    onDragStart={(e) => {
+                      if (isDraggable) {
+                        handleDragStart(e, idx);
+                      } else {
+                        e.preventDefault();
+                      }
+                    }}
+                    onDragOver={isEditMode ? (e) => handleDragOver(e, idx) : (e) => e.preventDefault()}
+                    onDrop={(e) => isEditMode && handleDrop(e, idx)}
+                    style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'white',
-                      fontWeight: 600,
-                      fontSize: '0.8rem'
-                    }}>
-                      {idx + 1}
+                      justifyContent: 'space-between',
+                      padding: '12px',
+                      background: 'var(--panel-bg)',
+                      borderRadius: '8px',
+                      border: `1px solid var(--panel-border)`,
+                      cursor: isDraggable ? 'grab' : 'default'
+                    }}
+                    onMouseEnter={() => setHoveredMarker(idx)}
+                    onMouseLeave={() => setHoveredMarker(null)}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+                      {isDraggable && <GripVertical size={16} style={{ color: '#64748b', flexShrink: 0, cursor: 'grab', pointerEvents: 'none' }} />}
+                      <div style={{
+                        width: '28px',
+                        height: '28px',
+                        flexShrink: 0,
+                        background: weatherData[loc.name]?.gradient || 'var(--primary-color)',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontWeight: 600,
+                        fontSize: '0.8rem'
+                      }}>
+                        {idx + 1}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 500, fontSize: '0.9rem', color: 'var(--text-color)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {getPlaceSummary(loc)}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: loc.date ? '4px' : '0' }}>
+                          {loc.name}
+                        </div>
+                        {loc.date && (
+                          <div style={{ display: 'flex', marginTop: '4px' }}>
+                            <span style={{
+                              fontSize: '0.7rem',
+                              padding: '2px 6px',
+                              background: isDarkMode ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
+                              color: isDarkMode ? '#34D399' : '#047857',
+                              border: isDarkMode ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #A7F3D0',
+                              borderRadius: '4px',
+                              fontWeight: 500,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              flexShrink: 0
+                            }}>
+                              <Calendar size={10} />
+                              {formatLocalDateReadableShort(loc.date)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 500, fontSize: '0.9rem', color: 'var(--text-color)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{getPlaceSummary(loc)}</div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{loc.name}</div>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0 }}>
-                    {isEditMode && handleHotelSearchForDestination && (
+                    <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0 }}>
+                      {isEditMode && handleHotelSearchForDestination && (
+                        <button
+                          type="button"
+                          onClick={() => handleHotelSearchForDestination(loc, idx)}
+                          title="Find Hotels near this destination"
+                          style={{
+                            background: activeHotelSearchIndex === idx ? 'var(--primary-color)' : (isDarkMode ? '#334155' : '#e2e8f0'),
+                            color: activeHotelSearchIndex === idx ? 'white' : 'var(--text-color)',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '4px 8px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            transition: 'all 0.2s',
+                            marginRight: '4px'
+                          }}
+                        >
+                          <Hotel size={14} />
+                          <span>Hotels</span>
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleHotelSearchForDestination(loc, idx)}
-                        title="Find Hotels near this destination"
-                        style={{
-                          background: activeHotelSearchIndex === idx ? 'var(--primary-color)' : (isDarkMode ? '#334155' : '#e2e8f0'),
-                          color: activeHotelSearchIndex === idx ? 'white' : 'var(--text-color)',
-                          border: 'none',
-                          borderRadius: '6px',
-                          padding: '4px 8px',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          transition: 'all 0.2s',
-                          marginRight: '4px'
-                        }}
+                        onClick={() => openDetailModal(loc)}
+                        style={{ background: 'none', border: 'none', color: 'var(--primary-color)', cursor: 'pointer', padding: '4px' }}
                       >
-                        <Hotel size={14} />
-                        <span>Hotels</span>
+                        <Info size={16} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openDetailModal(loc)}
-                      style={{ background: 'none', border: 'none', color: 'var(--primary-color)', cursor: 'pointer', padding: '4px' }}
-                    >
-                      <Info size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addLocationToFavorites(loc)}
-                      style={{ background: 'none', border: 'none', color: favorites.some(f => f.name === loc.name) ? '#fbbf24' : '#94a3b8', cursor: 'pointer', padding: '4px' }}
-                    >
-                      <Heart size={16} fill={favorites.some(f => f.name === loc.name) ? '#fbbf24' : 'none'} />
-                    </button>
-                    {isEditMode && (
                       <button
                         type="button"
-                        onClick={() => removeLocation(idx)}
-                        style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}
+                        onClick={() => addLocationToFavorites(loc)}
+                        style={{ background: 'none', border: 'none', color: favorites.some(f => f.name === loc.name) ? '#fbbf24' : '#94a3b8', cursor: 'pointer', padding: '4px' }}
                       >
-                        <Trash2 size={16} />
+                        <Heart size={16} fill={favorites.some(f => f.name === loc.name) ? '#fbbf24' : 'none'} />
                       </button>
-                    )}
+                      {isEditMode && (
+                        <button
+                          type="button"
+                          onClick={() => removeLocation(idx)}
+                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {renderHotelSearchDrawer && renderHotelSearchDrawer(loc, idx)}
                 </div>
-                {renderHotelSearchDrawer && renderHotelSearchDrawer(loc, idx)}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -179,6 +179,42 @@ export const createCustomIcon = (color, number = null, category = null, highligh
   });
 };
 
+// Calculate initial bearing between two points
+export const calculateBearing = (lat1, lon1, lat2, lon2) => {
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const lat1Rad = (lat1 * Math.PI) / 180;
+  const lat2Rad = (lat2 * Math.PI) / 180;
+
+  const y = Math.sin(dLon) * Math.cos(lat2Rad);
+  const x =
+    Math.cos(lat1Rad) * Math.sin(lat2Rad) -
+    Math.sin(lat1Rad) * Math.cos(lat2Rad) * Math.cos(dLon);
+
+  const brng = (Math.atan2(y, x) * 180) / Math.PI;
+  return (brng + 360) % 360;
+};
+
+// Create a rotated arrow marker icon along the polyline path
+export const createArrowIcon = (color, angle) => {
+  if (typeof window === 'undefined' || !window.L || !window.L.divIcon) return null;
+  const L = window.L;
+  return L.divIcon({
+    className: 'route-arrow-marker',
+    html: `<div style="
+      transform: rotate(${angle - 90}deg);
+      color: ${color};
+      font-size: 14px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    ">➤</div>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8]
+  });
+};
+
 // Validate location helper (accept numeric strings from API/DB)
 export const isValidLocation = (loc) => {
   if (!loc) return false;
@@ -213,3 +249,47 @@ export async function ensureLocationPhotosLoaded(locs) {
   }
   return out;
 }
+
+// Helper: Get consistent local YYYY-MM-DD string from any date format
+export const getLocalDateString = (dateVal) => {
+  if (!dateVal) return '';
+  if (dateVal instanceof Date) {
+    const y = dateVal.getFullYear();
+    const m = String(dateVal.getMonth() + 1).padStart(2, '0');
+    const d = String(dateVal.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const str = String(dateVal);
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+  try {
+    const dObj = new Date(dateVal);
+    if (!isNaN(dObj.getTime())) {
+      const y = dObj.getFullYear();
+      const m = String(dObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  } catch (e) {}
+  return '';
+};
+
+// Helper: Format any date consistently in local timezone to full readable string
+export const formatLocalDateReadable = (dateVal) => {
+  const dateStr = getLocalDateString(dateVal);
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-');
+  const localDate = new Date(parseInt(y), parseInt(m) - 1, parseInt(d));
+  return localDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+// Helper: Format any date consistently in local timezone to short readable string
+export const formatLocalDateReadableShort = (dateVal) => {
+  const dateStr = getLocalDateString(dateVal);
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-');
+  const localDate = new Date(parseInt(y), parseInt(m) - 1, parseInt(d));
+  return localDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+};

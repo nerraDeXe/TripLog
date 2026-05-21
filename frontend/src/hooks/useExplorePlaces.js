@@ -12,7 +12,7 @@ const getCoordinates = (loc) => {
   return null;
 };
 
-export const useExplorePlaces = (locations, initialExplorePlaces = [], fallbackLocation = null) => {
+export const useExplorePlaces = (locations, initialExplorePlaces = [], fallbackLocation = null, exploreCenter = null) => {
   const [localExplorePlaces, setLocalExplorePlaces] = useState(initialExplorePlaces);
   const [showExplorePlaces, setShowExplorePlaces] = useState(true);
   const [exploreRange, setExploreRange] = useState('5000');
@@ -23,24 +23,13 @@ export const useExplorePlaces = (locations, initialExplorePlaces = [], fallbackL
   const [exploreNotice, setExploreNotice] = useState(null);
 
   const fetchExplorePlaces = (offset = 0, append = false) => {
-    const validLocations = locations.filter(isValidLocation);
-    let lat, lon;
-    if (validLocations.length > 0) {
-      const lastLoc = validLocations[validLocations.length - 1];
-      lat = lastLoc.lat;
-      lon = lastLoc.lon;
-    } else {
-      const coords = getCoordinates(fallbackLocation);
-      if (coords) {
-        lat = coords.lat;
-        lon = coords.lon;
-      }
-    }
-
-    if (lat == null || lon == null) {
+    if (!exploreCenter || exploreCenter.lat == null || exploreCenter.lon == null) {
       setExploreLoading(false);
       return;
     }
+    const lat = exploreCenter.lat;
+    const lon = exploreCenter.lon;
+
     setExploreLoading(true);
     if (!append) {
       setExploreNotice(null);
@@ -119,22 +108,17 @@ export const useExplorePlaces = (locations, initialExplorePlaces = [], fallbackL
       .finally(() => setExploreLoading(false));
   };
 
-  useEffect(() => {
-    if (initialExplorePlaces && initialExplorePlaces.length > 0 && locations.length === 0) {
-      setLocalExplorePlaces(initialExplorePlaces);
-    }
-  }, [initialExplorePlaces, locations.length]);
 
   useEffect(() => {
-    if (locations.length > 0 || fallbackLocation) {
-      if (locations.length === 0 && initialExplorePlaces && initialExplorePlaces.length > 0) {
-        return;
-      }
+    if (exploreCenter && exploreCenter.lat != null && exploreCenter.lon != null) {
       setExploreOffset(0);
       setExploreLoading(true);
       fetchExplorePlaces(0, false);
+    } else {
+      setLocalExplorePlaces([]);
+      setExploreNotice('Select a destination from the dropdown to explore nearby places.');
     }
-  }, [locations, fallbackLocation, exploreRange, exploreCategory]);
+  }, [exploreRange, exploreCategory, exploreCenter?.lat, exploreCenter?.lon]);
 
   return {
     localExplorePlaces, setLocalExplorePlaces,

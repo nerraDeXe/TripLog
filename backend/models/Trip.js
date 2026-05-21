@@ -36,8 +36,8 @@ const TripSchema = new mongoose.Schema({
     type: String,
   },
   checklist: [{
-    text: String,
-    completed: Boolean
+    name: String,
+    checked: Boolean
   }],
   itinerary: [{
     day: Number,

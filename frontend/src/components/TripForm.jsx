@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, useMap, Polyline, Tooltip } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { 
@@ -23,10 +23,11 @@ import { generateTripItineraryPdf } from '../utils/tripItineraryPdf';
 import { 
   getPlaceSummary, getRouteLegColor, locationPhotoKey, fetchVenuePhotoForPin, 
   createCustomIcon, isValidLocation, ensureLocationPhotosLoaded,
-  getCategoryIcon, calculateRealisticTravelTime
+  getCategoryIcon, calculateRealisticTravelTime, getLocalDateString,
+  calculateBearing, createArrowIcon
 } from '../utils/tripHelpers';
 import { CustomMarkerWithTooltip } from './trip-form/CustomMarkerWithTooltip';
-import { RecenterMap, FitRouteBounds } from './trip-form/MapHelpers';
+import { RecenterMap, FitRouteBounds, FitExploreBounds } from './trip-form/MapHelpers';
 import { useWeather } from '../hooks/useWeather';
 import { useTravelTimes } from '../hooks/useTravelTimes';
 import { useExplorePlaces } from '../hooks/useExplorePlaces';
@@ -214,6 +215,32 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
   const itinTimerRefs = useRef({});
   
   // Explore state
+  const [selectedExploreIndex, setSelectedExploreIndex] = useState(() => {
+    return locations.length > 0 ? locations.length - 1 : -1;
+  });
+
+  const exploreCenter = useMemo(() => {
+    if (selectedExploreIndex >= 0 && locations[selectedExploreIndex]) {
+      return {
+        lat: locations[selectedExploreIndex].lat,
+        lon: locations[selectedExploreIndex].lon
+      };
+    }
+    return null;
+  }, [selectedExploreIndex, locations]);
+
+  const prevLocationsLength = useRef(locations.length);
+  useEffect(() => {
+    if (locations.length > prevLocationsLength.current) {
+      setSelectedExploreIndex(locations.length - 1);
+    } else if (locations.length === 0) {
+      setSelectedExploreIndex(-1);
+    } else if (selectedExploreIndex >= locations.length) {
+      setSelectedExploreIndex(locations.length - 1);
+    }
+    prevLocationsLength.current = locations.length;
+  }, [locations.length, selectedExploreIndex]);
+
   const {
     localExplorePlaces, setLocalExplorePlaces,
     showExplorePlaces, setShowExplorePlaces,
@@ -224,7 +251,7 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
     exploreCategory, setExploreCategory,
     exploreNotice, setExploreNotice,
     fetchExplorePlaces
-  } = useExplorePlaces(locations, explorePlaces, userLocation || initialLocation);
+  } = useExplorePlaces(locations, explorePlaces, userLocation || initialLocation, exploreCenter);
 
   // Itinerary place search state
   const [itinSearchQuery, setItinSearchQuery] = useState({});
@@ -300,30 +327,52 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
     e.dataTransfer.setData('text/plain', index);
   };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
+  const handleDragOver = (e, dropIndex) => {
+    if (draggedItemIndex === null) return;
+    const dragItem = locations[draggedItemIndex];
+    const dropItem = locations[dropIndex];
+    if (!dragItem || !dropItem) return;
+
+    const dateA = getLocalDateString(dragItem.date);
+    const dateB = getLocalDateString(dropItem.date);
+    const isSameDay = (dateA && dateB && dateA === dateB);
+    const isBothUndated = (!dateA && !dateB);
+
+    if (isSameDay || isBothUndated) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    }
   };
 
   const handleDrop = (e, dropIndex) => {
     e.preventDefault();
     const dragIndex = draggedItemIndex;
     if (dragIndex === null || dragIndex === dropIndex) return;
-    
-    const newLocations = [...locations];
-    const [draggedItem] = newLocations.splice(dragIndex, 1);
-    newLocations.splice(dropIndex, 0, draggedItem);
-    setLocations(newLocations);
-    setDraggedItemIndex(null);
-    setDirty(true);
-    
-    if (showRouteOnMap) {
-      setTimeout(() => {
-        recalculateAllDistances();
-      }, 100);
+
+    const dragItem = locations[dragIndex];
+    const dropItem = locations[dropIndex];
+    if (!dragItem || !dropItem) return;
+
+    const dateA = getLocalDateString(dragItem.date);
+    const dateB = getLocalDateString(dropItem.date);
+    const isSameDay = (dateA && dateB && dateA === dateB);
+    const isBothUndated = (!dateA && !dateB);
+
+    if (isSameDay || isBothUndated) {
+      const newLocations = [...locations];
+      const [draggedItem] = newLocations.splice(dragIndex, 1);
+      newLocations.splice(dropIndex, 0, draggedItem);
+      setLocations(newLocations);
+      setDraggedItemIndex(null);
+      setDirty(true);
+      
+      if (showRouteOnMap) {
+        setTimeout(() => {
+          recalculateAllDistances();
+        }, 100);
+      }
+      showNotification('Destinations reordered!', 'success');
     }
-    
-    showNotification('Destinations reordered!', 'success');
   };
 
   const recalculateAllDistances = async () => {
@@ -1566,8 +1615,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
           />
           <RecenterMap location={mapCenter} />
           <FitRouteBounds showRoute={showRouteOnMap} routeGeometries={routeGeometries} locations={locations} />
+          <FitExploreBounds showExplore={showExplorePlaces} explorePlaces={localExplorePlaces} exploreCenter={exploreCenter} />
           
-          {/* Route Polylines with directional arrows (simulated via dashes) */}
+          {/* Route Polylines with directional arrows */}
           {showRouteOnMap && Object.entries(routeGeometries).map(([key, geometry]) => {
             const legIndex = parseInt(key.split('-')[1], 10) || 0;
             const routeColor = getRouteLegColor(legIndex);
@@ -1581,12 +1631,57 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                   positions={geometry} 
                   pathOptions={{ color: routeColor, weight: 8, opacity: 0.35, dashArray: '10, 15' }}
                 />
+                {/* Render rotated arrow indicators along the route segments */}
+                {(() => {
+                  const arrows = [];
+                  const step = Math.max(15, Math.floor(geometry.length / 5)); // Dynamic spacing based on road nodes count
+                  for (let i = 0; i < geometry.length - 1; i += step) {
+                    const p1 = geometry[i];
+                    const p2 = geometry[i + 1];
+                    if (p1 && p2 && p1.length === 2 && p2.length === 2) {
+                      const midLat = (p1[0] + p2[0]) / 2;
+                      const midLon = (p1[1] + p2[1]) / 2;
+                      const angle = calculateBearing(p1[0], p1[1], p2[0], p2[1]);
+                      const arrowIcon = createArrowIcon(routeColor, angle);
+                      if (arrowIcon) {
+                        arrows.push(
+                          <Marker
+                            key={`arrow-${key}-${i}`}
+                            position={[midLat, midLon]}
+                            icon={arrowIcon}
+                            interactive={false}
+                          />
+                        );
+                      }
+                    }
+                  }
+                  return arrows;
+                })()}
               </React.Fragment>
             );
           })}
           
           {/* Base Locations - with hover animation and tooltips */}
           {locations.filter(isValidLocation).map((loc, i) => {
+            // If in explore mode and this is not the selected destination, render a subtle translucent marker with the destination number
+            if (showExplorePlaces && selectedExploreIndex >= 0 && locations[selectedExploreIndex] && locations[selectedExploreIndex] !== loc) {
+              const inactiveIcon = createCustomIcon(isDarkMode ? '#475569' : '#94a3b8', (i + 1).toString());
+              if (!inactiveIcon) return null;
+              return (
+                <Marker
+                  key={`loc-inactive-${i}`}
+                  position={[loc.lat, loc.lon]}
+                  icon={inactiveIcon}
+                  opacity={0.45}
+                  eventHandlers={{
+                    click: () => {
+                      setSelectedExploreIndex(i);
+                      setMapCenter([loc.lat, loc.lon]);
+                    }
+                  }}
+                />
+              );
+            }
             const icon = createCustomIcon('var(--primary-color)', (i + 1).toString());
             if (!icon) return null;
             const isFavorite = favorites.some(f => f.name === loc.name);
@@ -1851,6 +1946,71 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
               >
                 <X size={20} />
               </button>
+            </div>
+
+            {/* Location Selector Dropdown */}
+            <div style={{
+              padding: '12px 16px',
+              borderBottom: `1px solid var(--panel-border)`,
+              background: isDarkMode ? 'rgba(30, 41, 59, 0.4)' : 'rgba(241, 245, 249, 0.6)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <MapPin size={14} style={{ color: 'var(--primary-color)' }} />
+                <label style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  color: 'var(--text-muted)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em'
+                }}>
+                  Exploring Around:
+                </label>
+              </div>
+              <select
+                value={selectedExploreIndex}
+                onChange={(e) => {
+                  const idx = parseInt(e.target.value, 10);
+                  setSelectedExploreIndex(idx);
+                  
+                  // Center the map on the selected location
+                  if (idx >= 0 && locations[idx]) {
+                    setMapCenter([locations[idx].lat, locations[idx].lon]);
+                  } else {
+                    const fallback = userLocation || initialLocation;
+                    if (fallback) {
+                      setMapCenter([fallback.lat || fallback[0], fallback.lon || fallback[1]]);
+                    }
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                  background: isDarkMode ? '#1e293b' : 'white',
+                  color: 'var(--text-color)',
+                  fontSize: '0.85rem',
+                  outline: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                  transition: 'all 0.2s ease',
+                  fontFamily: 'inherit'
+                }}
+              >
+                {/* Fallback Option */}
+                <option value={-1}>
+                  {userLocation ? 'My Current Location' : 'Starting Location'}
+                </option>
+                {/* Locations Options */}
+                {locations.filter(isValidLocation).map((loc, i) => (
+                  <option key={i} value={i}>
+                    {i + 1}. {loc.name || `Destination ${i + 1}`}
+                  </option>
+                ))}
+              </select>
             </div>
             
             {/* Category Filter */}

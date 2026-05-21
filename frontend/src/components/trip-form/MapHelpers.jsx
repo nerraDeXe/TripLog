@@ -57,3 +57,29 @@ export const FitRouteBounds = ({ showRoute, routeGeometries, locations }) => {
   }, [showRoute, routeGeometries, locations, map]);
   return null;
 };
+
+export const FitExploreBounds = ({ showExplore, explorePlaces, exploreCenter }) => {
+  const map = useMap();
+  useEffect(() => {
+    const leafletObj = typeof L !== 'undefined' ? L : (typeof window !== 'undefined' ? window.L : null);
+    if (!leafletObj) return;
+
+    if (showExplore && explorePlaces && explorePlaces.length > 0) {
+      const allPoints = [];
+      if (exploreCenter && exploreCenter.lat != null && exploreCenter.lon != null) {
+        allPoints.push([exploreCenter.lat, exploreCenter.lon]);
+      }
+      explorePlaces.forEach((place) => {
+        if (place && place.lat && place.lon) {
+          allPoints.push([place.lat, place.lon]);
+        }
+      });
+
+      if (allPoints.length > 0) {
+        const bounds = leafletObj.latLngBounds(allPoints);
+        map.flyToBounds(bounds, { padding: [50, 50], duration: 1.5 });
+      }
+    }
+  }, [showExplore, explorePlaces, exploreCenter, map]);
+  return null;
+};
