@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { 
   MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2, 
-  Plus, Search, Star, Clock, Map, ChevronRight, TrendingUp, Award, Wind, 
-  Eye, Thermometer, Droplets, Coffee, Landmark, TreePine, ShoppingBag, 
+  Plus, Search, Star, Clock, Map, ChevronRight, ChevronDown, ChevronUp, TrendingUp, Award, Wind, 
+  Eye, Thermometer, Droplets, Coffee, Landmark, TreePine, ShoppingBag, Gauge, X,
   Utensils, Building2, Sunset, CloudRain, CloudSnow, Cloud, Sparkles,
   AlertCircle, RefreshCw, LayoutDashboard, PlusCircle, Route
 } from 'lucide-react';
@@ -336,21 +337,106 @@ const Dashboard = () => {
   const { unitSystem, isDarkMode, toggleDarkMode } = useSettings();
   const [userLocation, setUserLocation] = useState(null);
   const [weather, setWeather] = useState(null);
+  const [forecast, setForecast] = useState(null);
   const [places, setPlaces] = useState(null);
   const [errorWeather, setErrorWeather] = useState(null);
   const [errorPlaces, setErrorPlaces] = useState(null);
   const [selectedNearbyPlace, setSelectedNearbyPlace] = useState(null);
   const [isLoadingWeather, setIsLoadingWeather] = useState(true);
+  const [selectedForecastDay, setSelectedForecastDay] = useState(null); // New state for selected forecast day
   const [isLoadingPlaces, setIsLoadingPlaces] = useState(true);
   const [placeFilter, setPlaceFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('dashboard');
   const [isMobile, setIsMobile] = useState(false);
+  const [timeFilter, setTimeFilter] = useState('all');
+  const [isTravelRecordsOpen, setIsTravelRecordsOpen] = useState(true);
   
   const [trips, setTrips] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editingTrip, setEditingTrip] = useState(null);
+  const [isTripDirty, setIsTripDirty] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState(null);
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const [isLoadingTrips, setIsLoadingTrips] = useState(true);
+  const [fetchedTrip, setFetchedTrip] = useState(null);
+
+  const { id } = useParams();
+  const location = useLocation();
+  const showForm = location.pathname.startsWith('/trip');
+  const getToken = () => localStorage.getItem('token') || sessionStorage.getItem('token');
+
+  const handleSessionExpired = () => {
+    localStorage.removeItem('token');
+    sessionStorage.removeItem('token');
+    alert('Your session has expired. Please log in again.');
+    navigate('/');
+  };
+
+  const editingTrip = useMemo(() => {
+    if (id && id !== 'new') {
+      const found = trips.find(t => t._id === id);
+      if (found) return found;
+      if (fetchedTrip && fetchedTrip._id === id) return fetchedTrip;
+    }
+    return null;
+  }, [id, trips, fetchedTrip]);
+
+  useEffect(() => {
+    if (id && id !== 'new' && !isLoadingTrips) {
+      const token = getToken();
+      if (!token) {
+        navigate('/');
+        return;
+      }
+      const found = trips.find(t => t._id === id);
+      if (!found && (!fetchedTrip || fetchedTrip._id !== id)) {
+        fetch(`${API_BASE}/api/trips/${id}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        })
+        .then(r => {
+          if (r.ok) return r.json();
+          throw new Error();
+        })
+        .then(t => setFetchedTrip(t))
+        .catch(() => navigate('/dashboard'));
+      }
+    }
+  }, [id, trips, isLoadingTrips, fetchedTrip, navigate]);
+
+  const pageTitle = useMemo(() => {
+    if (showForm) {
+      return editingTrip ? 'Edit Trip' : 'New Trip';
+    }
+    return 'Dashboard';
+  }, [showForm, editingTrip]);
+
+  const openUnsavedLeaveModal = (path) => {
+    setPendingNavigation(path);
+    setShowUnsavedModal(true);
+  };
+
+  const closeUnsavedLeaveModal = () => {
+    setPendingNavigation(null);
+    setShowUnsavedModal(false);
+  };
+
+  const confirmUnsavedLeave = () => {
+    setShowUnsavedModal(false);
+    if (pendingNavigation) {
+      const nextPath = pendingNavigation;
+      setPendingNavigation(null);
+      setIsTripDirty(false);
+      navigate(nextPath);
+    }
+  };
+
+  const navigateWithDirtyGuard = (path) => {
+    if (showForm && isTripDirty && location.pathname !== path) {
+      openUnsavedLeaveModal(path);
+    } else {
+      navigate(path);
+    }
+  };
+
+  useDocumentTitle(pageTitle);
 
   // Modal state for logout confirmation
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -403,7 +489,7 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getToken();
     if (!token) {
       navigate('/');
       return;
@@ -429,7 +515,7 @@ const Dashboard = () => {
     fetchTrips(token);
   }, [navigate]);
 
-  const fetchTrips = async (token) => {
+  async function fetchTrips(token) {
     setIsLoadingTrips(true);
     try {
       const res = await fetch('http://localhost:5000/api/trips', {
@@ -437,6 +523,10 @@ const Dashboard = () => {
           'Authorization': `Bearer ${token}`
         }
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         // Calculate total distance for each trip
@@ -495,6 +585,15 @@ const Dashboard = () => {
       .catch(err => setErrorWeather(err.message || 'Failed'))
       .finally(() => setIsLoadingWeather(false));
 
+    fetch(`http://localhost:5000/api/weather/forecast?lat=${lat}&lon=${lon}`)
+      .then(res => res.json())
+      .then(data => {
+        if (!data.error && data.forecast) {
+          setForecast(data.forecast);
+        }
+      })
+      .catch(err => console.error('Failed to fetch forecast:', err));
+
     setIsLoadingPlaces(true);
     fetch(`http://localhost:5000/api/places?lat=${lat}&lon=${lon}`)
       .then(res => { if (!res.ok) throw new Error('Network error'); return res.json(); })
@@ -514,9 +613,13 @@ const Dashboard = () => {
   }, [userLocation]);
 
   const handleSaveTrip = async (tripData) => {
-    const token = localStorage.getItem('token');
-    const method = editingTrip ? 'PUT' : 'POST';
-    const url = editingTrip ? `http://localhost:5000/api/trips/${editingTrip._id}` : 'http://localhost:5000/api/trips';
+    const token = getToken();
+    if (!token) {
+      throw new Error('Authentication required. Please log in again.');
+    }
+    const isEdit = !!editingTrip;
+    const method = isEdit ? 'PUT' : 'POST';
+    const url = isEdit ? `http://localhost:5000/api/trips/${editingTrip._id}` : 'http://localhost:5000/api/trips';
 
     const res = await fetch(url, {
       method,
@@ -528,6 +631,10 @@ const Dashboard = () => {
     });
 
     if (!res.ok) {
+      if (res.status === 401) {
+        handleSessionExpired();
+        throw new Error('Session expired. Please log in again.');
+      }
       let msg = 'Failed to save trip';
       try {
         const j = await res.json();
@@ -540,17 +647,28 @@ const Dashboard = () => {
       throw new Error(msg);
     }
 
-    setShowForm(false);
-    setEditingTrip(null);
-    setActiveTab('dashboard');
+    const savedTrip = await res.json();
     fetchTrips(token);
+
+    if (isEdit) {
+      setTrips(prev => prev.map(t => t._id === savedTrip._id ? savedTrip : t));
+      setFetchedTrip(savedTrip);
+    } else {
+      navigate('/dashboard');
+    }
+
+    return savedTrip;
   };
 
   const handleDeleteTrip = async (id, e) => {
     e.stopPropagation();
     if (!window.confirm("Are you sure you want to delete this trip?")) return;
     
-    const token = localStorage.getItem('token');
+    const token = getToken();
+    if (!token) {
+      navigate('/');
+      return;
+    }
     try {
       const res = await fetch(`http://localhost:5000/api/trips/${id}`, {
         method: 'DELETE',
@@ -558,6 +676,10 @@ const Dashboard = () => {
           'Authorization': `Bearer ${token}`
         }
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (res.ok) {
         fetchTrips(token);
       }
@@ -605,6 +727,10 @@ const Dashboard = () => {
     return <Sun size={24} />;
   };
 
+  const handleForecastDayClick = (day) => {
+    setSelectedForecastDay(prev => prev === day ? null : day);
+  };
+
   const filterPlacesByCategory = (places, filter) => {
     if (!places || filter === 'all') return places;
     
@@ -641,8 +767,29 @@ const Dashboard = () => {
   };
 
   const upcomingTrips = trips.filter(t => t.status === 'Upcoming');
-  const travelRecords = trips.filter(t => t.status !== 'Upcoming');
+  const travelRecords = trips;
+  const filteredRecords = useMemo(() => {
+    return travelRecords.filter(record => (record.name || '').toLowerCase().includes(searchQuery.toLowerCase()));
+  }, [travelRecords, searchQuery]);
   const filteredPlaces = filterPlacesByCategory(places, placeFilter);
+
+  const filteredStatsTrips = useMemo(() => {
+    if (timeFilter === 'all') return trips;
+    const now = new Date();
+    return trips.filter(trip => {
+      const dateToUse = trip.startDate ? new Date(trip.startDate) : (trip.createdAt ? new Date(trip.createdAt) : new Date());
+      if (timeFilter === 'month') {
+        return dateToUse.getMonth() === now.getMonth() && dateToUse.getFullYear() === now.getFullYear();
+      }
+      if (timeFilter === 'year') {
+        return dateToUse.getFullYear() === now.getFullYear();
+      }
+      return true;
+    });
+  }, [trips, timeFilter]);
+
+  const statsUpcoming = filteredStatsTrips.filter(t => t.status === 'Upcoming');
+  const statsCompleted = filteredStatsTrips.filter(t => t.status === 'Completed');
 
   const placeCategories = [
     { id: 'all', label: 'All', icon: <MapPin size={14} /> },
@@ -664,7 +811,7 @@ const Dashboard = () => {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 1000,
+    zIndex: 10000,
   };
 
   const modalContentStyle = {
@@ -705,6 +852,60 @@ const Dashboard = () => {
         .scrollbar-hide {
           -ms-overflow-style: none;
           scrollbar-width: none;
+        }
+        .forecast-scrollbar::-webkit-scrollbar {
+          height: 6px;
+        }
+        .forecast-scrollbar::-webkit-scrollbar-track {
+          background: rgba(255, 255, 255, 0.1);
+          border-radius: 3px;
+        }
+        .forecast-scrollbar::-webkit-scrollbar-thumb {
+          background: rgba(255, 255, 255, 0.45);
+          border-radius: 3px;
+        }
+        .forecast-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: rgba(255, 255, 255, 0.7);
+        }
+        .forecast-scrollbar {
+          scrollbar-width: thin;
+          scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.1);
+        }
+        .upcoming-scrollbar::-webkit-scrollbar {
+          height: 6px;
+        }
+        .upcoming-scrollbar::-webkit-scrollbar-track {
+          background: var(--scrollbar-track);
+          border-radius: 3px;
+        }
+        .upcoming-scrollbar::-webkit-scrollbar-thumb {
+          background: var(--scrollbar-thumb);
+          border-radius: 3px;
+        }
+        .upcoming-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: var(--scrollbar-thumb-hover);
+        }
+        .upcoming-scrollbar {
+          scrollbar-width: thin;
+          scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        }
+        .records-scrollbar::-webkit-scrollbar {
+          width: 6px;
+        }
+        .records-scrollbar::-webkit-scrollbar-track {
+          background: var(--scrollbar-track);
+          border-radius: 3px;
+        }
+        .records-scrollbar::-webkit-scrollbar-thumb {
+          background: var(--scrollbar-thumb);
+          border-radius: 3px;
+        }
+        .records-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: var(--scrollbar-thumb-hover);
+        }
+        .records-scrollbar {
+          scrollbar-width: thin;
+          scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
         }
         .glass-nav {
           -webkit-backdrop-filter: blur(20px);
@@ -786,6 +987,69 @@ const Dashboard = () => {
         </div>
       )}
 
+      {/* Unsaved changes confirmation modal */}
+      {showUnsavedModal && (
+        <div style={modalOverlayStyle}>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            style={modalContentStyle}
+          >
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <div style={{
+                width: '48px',
+                height: '48px',
+                margin: '0 auto 16px',
+                borderRadius: '50%',
+                background: 'rgba(245, 158, 11, 0.1)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+                <AlertCircle size={24} color="#f59e0b" />
+              </div>
+              <h3 style={{ margin: '0 0 8px', color: 'var(--text-color)' }}>Unsaved Changes</h3>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                You have unsaved changes. If you leave now, your edits will be lost.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <button
+                onClick={closeUnsavedLeaveModal}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--panel-border)',
+                  background: 'var(--card-bg)',
+                  color: 'var(--text-color)',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Stay
+              </button>
+              <button
+                onClick={confirmUnsavedLeave}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#f59e0b',
+                  color: 'white',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Leave
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
       {/* Glass Navigation Bar */}
       <header className="glass-nav" style={{ 
         padding: '12px 24px', 
@@ -848,20 +1112,16 @@ const Dashboard = () => {
           </div>
           
           <button 
-            className={activeTab === 'dashboard' && !showForm ? "btn" : "btn-outline"} 
-            onClick={() => { 
-              setActiveTab('dashboard');
-              setShowForm(false); 
-              setEditingTrip(null); 
-            }}
+            className={!showForm ? "btn" : "btn-outline"} 
+            onClick={() => navigateWithDirtyGuard('/dashboard')}
             style={{ 
               display: 'flex', 
               alignItems: 'center', 
               gap: '6px', 
               padding: '8px 14px',
-              background: activeTab === 'dashboard' && !showForm ? 'var(--primary-color)' : 'transparent',
-              color: activeTab === 'dashboard' && !showForm ? 'white' : 'var(--text-color)',
-              borderColor: activeTab === 'dashboard' && !showForm ? 'transparent' : 'var(--panel-border)'
+              background: !showForm ? 'var(--primary-color)' : 'transparent',
+              color: !showForm ? 'white' : 'var(--text-color)',
+              borderColor: !showForm ? 'transparent' : 'var(--panel-border)'
             }}
           >
             <LayoutDashboard size={16} />
@@ -869,20 +1129,16 @@ const Dashboard = () => {
           </button>
           
           <button 
-            className={(showForm || activeTab === 'new-trip') ? "btn" : "btn-outline"} 
-            onClick={() => { 
-              setActiveTab('new-trip');
-              setShowForm(true); 
-              setEditingTrip(null);
-            }}
+            className={(showForm && id === 'new') ? "btn" : "btn-outline"} 
+            onClick={() => navigateWithDirtyGuard('/trip/new')}
             style={{ 
               display: 'flex', 
               alignItems: 'center', 
               gap: '6px', 
               padding: '8px 14px',
-              background: (showForm || activeTab === 'new-trip') ? 'var(--primary-color)' : 'transparent',
-              color: (showForm || activeTab === 'new-trip') ? 'white' : 'var(--text-color)',
-              borderColor: (showForm || activeTab === 'new-trip') ? 'transparent' : 'var(--panel-border)'
+              background: (showForm && id === 'new') ? 'var(--primary-color)' : 'transparent',
+              color: (showForm && id === 'new') ? 'white' : 'var(--text-color)',
+              borderColor: (showForm && id === 'new') ? 'transparent' : 'var(--panel-border)'
             }}
           >
             <PlusCircle size={16} />
@@ -929,34 +1185,107 @@ const Dashboard = () => {
       {/* Main Content Area */}
       <div style={{ 
         display: 'grid', 
-        gridTemplateColumns: (showForm || activeTab === 'new-trip') ? '1fr' : (isMobile ? '1fr' : '2fr 1fr'), 
+        gridTemplateColumns: showForm ? '1fr' : (isMobile ? '1fr' : '1fr 340px'), 
         gap: '24px', 
         flex: 1, 
         overflow: 'hidden', 
         padding: '24px'
       }} className="dashboard-grid">
       
-        {(showForm || activeTab === 'new-trip') ? (
+        {showForm ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
             <TripForm 
+              key={id || 'new'}
               trip={editingTrip} 
               onSave={handleSaveTrip} 
-              onCancel={() => { setShowForm(false); setEditingTrip(null); setActiveTab('dashboard'); }} 
+              onCancel={() => navigate('/dashboard')} 
+              onDirtyChange={setIsTripDirty}
               initialLocation={userLocation}
               explorePlaces={places}
               selectedNearbyPlace={selectedNearbyPlace}
               setSelectedNearbyPlace={setSelectedNearbyPlace}
+              readOnly={editingTrip !== null}
             />
           </div>
         ) : (
           /* DASHBOARD VIEW */
           <main className="scrollbar-hide" style={{ display: 'flex', flexDirection: 'column', gap: '24px', overflowY: 'auto', paddingRight: isMobile ? '0' : '8px' }}>
+            {/* Dashboard Summary Widgets */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-color)' }}>Overview</h3>
+                <select 
+                  value={timeFilter}
+                  onChange={(e) => setTimeFilter(e.target.value)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--panel-border)',
+                    background: 'var(--card-bg)',
+                    color: 'var(--text-color)',
+                    outline: 'none',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="all">All Time</option>
+                  <option value="month">This Month</option>
+                  <option value="year">This Year</option>
+                </select>
+              </div>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              style={{ 
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '24px',
+              }}
+            >
+              <div className="panel" style={{
+                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+              }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.1)', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Compass size={24} />
+                </div>
+                <div>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Total Trips</p>
+                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{filteredStatsTrips.length}</h3>
+                </div>
+              </div>
+              
+              <div className="panel" style={{
+                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+              }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <CalendarDays size={24} />
+                </div>
+                <div>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Upcoming Trips</p>
+                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsUpcoming.length}</h3>
+                </div>
+              </div>
+              
+              <div className="panel" style={{
+                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+              }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(34, 197, 94, 0.1)', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Award size={24} />
+                </div>
+                <div>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Completed Trips</p>
+                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsCompleted.length}</h3>
+                </div>
+              </div>
+            </motion.div>
+            </div>
+
             {/* Hero Section - Upcoming Trips */}
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               className="panel" 
-              style={{ padding: '24px', borderRadius: '16px' }}
+              style={{ padding: '16px', borderRadius: '16px' }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1007,19 +1336,19 @@ const Dashboard = () => {
                     </div>
                   ))}
                 </div>
-              ) : upcomingTrips.filter(trip => trip.name?.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
-                <EmptyState type="trips" onCreateTrip={() => setShowForm(true)} />
+              ) : upcomingTrips.filter(trip => (trip.name || '').toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
+                <EmptyState type="trips" onCreateTrip={() => navigate('/trip/new')} />
               ) : (
-                <div style={{ display: 'flex', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }} className="scrollbar-hide">
+                <div style={{ display: 'flex', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }} className="upcoming-scrollbar">
                   {upcomingTrips
-                    .filter(trip => trip.name?.toLowerCase().includes(searchQuery.toLowerCase()))
+                    .filter(trip => (trip.name || '').toLowerCase().includes(searchQuery.toLowerCase()))
                     .map((trip, index) => (
                       <motion.div
                         key={trip._id}
                         initial={{ opacity: 0, x: -20 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: index * 0.1 }}
-                        onClick={() => { setEditingTrip(trip); setShowForm(true); }}
+                        onClick={() => navigate(`/trip/${trip._id}`)}
                         style={{ 
                           width: '300px',
                           minWidth: '300px',
@@ -1117,152 +1446,205 @@ const Dashboard = () => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
               className="panel" 
-              style={{ padding: '24px', borderRadius: '16px', flex: 1 }}
+              style={{ padding: '16px', borderRadius: '16px', flex: 1 }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-                <div style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '10px',
-                  background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  <Route color="white" size={20} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isTravelRecordsOpen ? '24px' : '0', flexWrap: 'wrap', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={() => setIsTravelRecordsOpen(!isTravelRecordsOpen)}>
+                  <div style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '10px',
+                    background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}>
+                    <Route color="white" size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-color)' }}>Travel Records</h3>
+                    <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                      {travelRecords.length} trip{travelRecords.length !== 1 ? 's' : ''} in total
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-color)' }}>Travel Records</h3>
-                  <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    {travelRecords.length} trip{travelRecords.length !== 1 ? 's' : ''} completed or in draft
-                  </p>
-                </div>
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => setIsTravelRecordsOpen(!isTravelRecordsOpen)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '8px',
+                    borderRadius: '50%',
+                    transition: 'color 0.2s ease',
+                  }}
+                >
+                  {isTravelRecordsOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                </motion.button>
               </div>
               
-              {/* Stats Section - Fills empty space when few records */}
-              {travelRecords.length > 0 && travelRecords.length <= 2 && (
-                <TravelStats trips={travelRecords} />
-              )}
-              
-              {isLoadingTrips ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {[1, 2, 3].map(i => (
-                    <SkeletonLoader key={i} type="card" />
-                  ))}
-                </div>
-              ) : travelRecords.filter(record => record.name?.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
-                <EmptyState type="records" />
-              ) : (
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {travelRecords
-                    .filter(record => record.name?.toLowerCase().includes(searchQuery.toLowerCase()))
-                    .map((record, index) => (
-                      <motion.li
-                        key={record._id}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: index * 0.05 }}
-                        onClick={() => { setEditingTrip(record); setShowForm(true); }}
+              <AnimatePresence initial={false}>
+                {isTravelRecordsOpen && (
+                  <motion.div
+                    key="travel-records-content"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.3, ease: 'easeInOut' }}
+                    style={{ overflow: 'hidden' }}
+                  >
+                    {/* Stats Section - Fills empty space when few records */}
+                    {travelRecords.length > 0 && travelRecords.length <= 2 && (
+                      <div style={{ marginTop: '16px' }}>
+                        <TravelStats trips={travelRecords} />
+                      </div>
+                    )}
+                    
+                    {isLoadingTrips ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
+                        {[1, 2, 3].map(i => (
+                          <SkeletonLoader key={i} type="card" />
+                        ))}
+                      </div>
+                    ) : filteredRecords.length === 0 ? (
+                      <div style={{ marginTop: '16px' }}>
+                        <EmptyState type="records" />
+                      </div>
+                    ) : (
+                      <ul 
+                        className={filteredRecords.length > 4 ? "records-scrollbar" : ""}
                         style={{ 
+                          listStyle: 'none', 
+                          padding: 0, 
+                          margin: '16px 0 0 0', 
                           display: 'flex', 
-                          justifyContent: 'space-between', 
-                          alignItems: 'center', 
-                          padding: '16px', 
-                          backgroundColor: 'var(--card-bg)', 
-                          borderRadius: '12px', 
-                          cursor: 'pointer',
-                          transition: 'all 0.2s ease',
-                          border: '1px solid var(--panel-border)',
-                          flexWrap: 'wrap',
-                          gap: '12px'
-                        }}
-                        onMouseEnter={e => {
-                          e.currentTarget.style.transform = 'translateX(4px)';
-                          e.currentTarget.style.boxShadow = 'var(--card-shadow, 0 4px 12px rgba(0,0,0,0.08))';
-                        }}
-                        onMouseLeave={e => {
-                          e.currentTarget.style.transform = 'translateX(0)';
-                          e.currentTarget.style.boxShadow = 'none';
+                          flexDirection: 'column', 
+                          gap: '12px',
+                          ...(filteredRecords.length > 4 ? {
+                            maxHeight: '380px',
+                            overflowY: 'auto',
+                            paddingRight: '6px'
+                          } : {})
                         }}
                       >
-                        <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flex: 1, minWidth: '200px' }}>
-                          <ImageCarousel locations={record.locations} style={{ width: '70px', height: '70px', borderRadius: '10px', flexShrink: 0 }} />
-                          <div style={{ flex: 1 }}>
-                            <h4 style={{ fontSize: '1rem', margin: '0 0 4px 0', color: 'var(--text-color)', fontWeight: '600' }}>
-                              {record.name}
-                            </h4>
-                            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: '0 0 6px 0' }}>
-                              {record.locations && record.locations.length > 0 
-                                ? record.locations.map(l => l.name?.split(',')[0]).join(' → ') 
-                                : 'No locations'}
-                            </p>
-                            {record.startDate && (
-                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <Clock size={12} />
-                                {new Date(record.startDate).toLocaleDateString()}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0 }}>
-                          <span style={{ 
-                            padding: '5px 12px', 
-                            backgroundColor: record.status === 'Completed' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(245, 158, 11, 0.1)', 
-                            color: record.status === 'Completed' ? '#16a34a' : '#d97706', 
-                            borderRadius: '20px', 
-                            fontSize: '0.75rem', 
-                            fontWeight: '600',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}>
-                            {record.status === 'Completed' ? <Award size={12} /> : <Edit2 size={12} />}
-                            {record.status}
-                          </span>
-                          <motion.button 
-                            whileHover={{ scale: 1.1 }}
-                            whileTap={{ scale: 0.9 }}
+                        {filteredRecords.map((record, index) => (
+                          <motion.li
+                            key={record._id}
+                            initial={{ opacity: 0, x: -20 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: index * 0.05 }}
+                            onClick={() => navigate(`/trip/${record._id}`)}
                             style={{ 
-                              background: 'rgba(239,68,68,0.1)', 
-                              border: 'none', 
-                              color: '#ef4444', 
+                              display: 'flex', 
+                              justifyContent: 'space-between', 
+                              alignItems: 'center', 
+                              padding: '16px', 
+                              backgroundColor: 'var(--card-bg)', 
+                              borderRadius: '12px', 
                               cursor: 'pointer',
-                              borderRadius: '50%',
-                              width: '34px',
-                              height: '34px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center'
-                            }} 
-                            onClick={(e) => handleDeleteTrip(record._id, e)}
+                              transition: 'all 0.2s ease',
+                              border: '1px solid var(--panel-border)',
+                              flexWrap: 'wrap',
+                              gap: '12px'
+                            }}
+                            onMouseEnter={e => {
+                              e.currentTarget.style.transform = 'translateX(4px)';
+                              e.currentTarget.style.boxShadow = 'var(--card-shadow, 0 4px 12px rgba(0,0,0,0.08))';
+                            }}
+                            onMouseLeave={e => {
+                              e.currentTarget.style.transform = 'translateX(0)';
+                              e.currentTarget.style.boxShadow = 'none';
+                            }}
                           >
-                            <Trash2 size={16} />
-                          </motion.button>
-                        </div>
-                      </motion.li>
-                    ))}
-                </ul>
-              )}
+                            <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flex: 1, minWidth: '200px' }}>
+                              <ImageCarousel locations={record.locations} style={{ width: '70px', height: '70px', borderRadius: '10px', flexShrink: 0 }} />
+                              <div style={{ flex: 1 }}>
+                                <h4 style={{ fontSize: '1rem', margin: '0 0 4px 0', color: 'var(--text-color)', fontWeight: '600' }}>
+                                  {record.name}
+                                </h4>
+                                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: '0 0 6px 0' }}>
+                                  {record.locations && record.locations.length > 0 
+                                    ? record.locations.map(l => l.name?.split(',')[0]).join(' → ') 
+                                    : 'No locations'}
+                                </p>
+                                {record.startDate && (
+                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <Clock size={12} />
+                                    {new Date(record.startDate).toLocaleDateString()}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0 }}>
+                              <span style={{ 
+                                padding: '5px 12px', 
+                                backgroundColor: record.status === 'Completed' ? 'rgba(34, 197, 94, 0.1)' : record.status === 'Upcoming' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(245, 158, 11, 0.1)', 
+                                color: record.status === 'Completed' ? '#16a34a' : record.status === 'Upcoming' ? '#3b82f6' : '#d97706', 
+                                borderRadius: '20px', 
+                                fontSize: '0.75rem', 
+                                fontWeight: '600',
+                                display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}>
+                                  {record.status === 'Completed' ? <Award size={12} /> : record.status === 'Upcoming' ? <CalendarDays size={12} /> : <Edit2 size={12} />}
+                                  {record.status}
+                                </span>
+                                <motion.button 
+                                  whileHover={{ scale: 1.1 }}
+                                  whileTap={{ scale: 0.9 }}
+                                  style={{ 
+                                    background: 'rgba(239,68,68,0.1)', 
+                                    border: 'none', 
+                                    color: '#ef4444', 
+                                    cursor: 'pointer',
+                                    borderRadius: '50%',
+                                    width: '34px',
+                                    height: '34px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }} 
+                                  onClick={(e) => handleDeleteTrip(record._id, e)}
+                                >
+                                  <Trash2 size={16} />
+                                </motion.button>
+                              </div>
+                            </motion.li>
+                          ))}
+                        </ul>
+                      )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.div>
           </main>
         )}
 
         {/* Sidebar (Weather & Places) */}
         {!showForm && !isMobile && (
-          <aside className="sidebar" style={{ display: 'flex', flexDirection: 'column', gap: '24px', overflow: 'hidden' }}>
+          <aside className="sidebar" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
             {/* Weather Widget */}
             <motion.div 
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="panel" 
+              className="panel weather-widget scrollbar-hide" 
               style={{ 
-                padding: '24px', 
+                padding: '20px', 
                 borderRadius: '16px',
                 background: getWeatherBackground(weather),
-                color: 'white',
                 position: 'relative',
                 overflow: 'hidden',
-                boxShadow: 'var(--card-shadow, 0 4px 20px rgba(0,0,0,0.08))'
+                boxShadow: 'var(--card-shadow, 0 4px 20px rgba(0,0,0,0.08))',
+                flexShrink: 0,
+                maxHeight: '45%', // Limit weather widget height
+                overflowY: 'auto' // Allow scrolling if content exceeds max-height
               }}
             >
               <div style={{
@@ -1321,66 +1703,144 @@ const Dashboard = () => {
                     </button>
                   </div>
                 ) : weather ? (
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '20px', flexWrap: 'wrap' }}>
-                      <img 
-                        src={`http://openweathermap.org/img/wn/${weather.icon}@2x.png`} 
-                        alt={weather.description}
-                        style={{ width: '70px', height: '70px', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.1))' }}
-                      />
-                      <div>
-                        <h1 style={{ fontSize: '2.8rem', margin: 0, lineHeight: 1, fontWeight: '700' }}>
-                          {weather.temperature}°C
-                        </h1>
-                        <p style={{ margin: '6px 0 0 0', textTransform: 'capitalize', opacity: 0.95, fontSize: '1rem', fontWeight: '500' }}>
-                          {weather.description}
-                        </p>
-                      </div>
-                    </div>
+                  (() => {
+                    const isSelected = !!selectedForecastDay;
+                    const displayTemp = isSelected 
+                      ? Math.round(selectedForecastDay.temperature || selectedForecastDay.temp?.day || selectedForecastDay.temp || selectedForecastDay.main?.temp || 0)
+                      : weather.temperature;
+                    const displayDesc = isSelected
+                      ? (selectedForecastDay.description || selectedForecastDay.weather?.[0]?.description || 'Unknown')
+                      : weather.description;
+                    const displayIcon = isSelected
+                      ? (selectedForecastDay.icon || selectedForecastDay.weather?.[0]?.icon || '01d')
+                      : weather.icon;
                     
-                    <div style={{ 
-                      display: 'grid', 
-                      gridTemplateColumns: '1fr 1fr', 
-                      gap: '12px',
-                      background: 'rgba(255,255,255,0.15)',
-                      backdropFilter: 'blur(10px)',
-                      borderRadius: '14px',
-                      padding: '14px'
-                    }}>
+                    const stat1Label = isSelected ? 'Min/Max' : 'Feels like';
+                    const minTemp = isSelected ? Math.round(selectedForecastDay.temp?.min || selectedForecastDay.main?.temp_min || selectedForecastDay.temp_min || selectedForecastDay.min || displayTemp || 0) : 0;
+                    const maxTemp = isSelected ? Math.round(selectedForecastDay.temp?.max || selectedForecastDay.main?.temp_max || selectedForecastDay.temp_max || selectedForecastDay.max || displayTemp || 0) : 0;
+                    const stat1Value = isSelected ? `${minTemp}° / ${maxTemp}°` : `${weather.feelsLike}°C`;
+                    const stat1Icon = Thermometer;
+
+                    const stat2Label = 'Humidity';
+                    const stat2Value = `${isSelected ? (selectedForecastDay.humidity || selectedForecastDay.main?.humidity || '--') : (weather.humidity || '--')}%`;
+                    const stat2Icon = Droplets;
+
+                    const stat3Label = 'Wind';
+                    const windSpeed = isSelected 
+                      ? (selectedForecastDay.wind_speed || selectedForecastDay.wind?.speed)
+                      : weather.windSpeed;
+                    const stat3Value = windSpeed ? `${windSpeed} km/h` : '--';
+                    const stat3Icon = Wind;
+
+                    const stat4Label = isSelected ? 'Pressure' : 'Visibility';
+                    const stat4Value = isSelected 
+                      ? `${selectedForecastDay.pressure || selectedForecastDay.main?.pressure || '--'} hPa`
+                      : `${weather.visibility} km`;
+                    const stat4Icon = isSelected ? Gauge : Eye;
+
+                    return (
                       <div>
-                        <p style={{ margin: 0, fontSize: '0.7rem', opacity: 0.85, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Thermometer size={12} /> Feels like
-                        </p>
-                        <p style={{ margin: '4px 0 0 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                          {weather.feelsLike}°C
-                        </p>
+                        {isSelected && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                            <h4 style={{ margin: 0, fontSize: '1rem', color: 'white' }}>
+                              {new Date(selectedForecastDay.date || selectedForecastDay.dt * 1000).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
+                            </h4>
+                            <button
+                              onClick={() => setSelectedForecastDay(null)}
+                              style={{ background: 'rgba(255,255,255,0.2)', borderRadius: '50%', padding: '4px', border: 'none', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '20px', flexWrap: 'wrap', color: 'white' }}>
+                          <img 
+                            src={`http://openweathermap.org/img/wn/${displayIcon}@2x.png`} 
+                            alt={displayDesc}
+                            style={{ width: '70px', height: '70px', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.1))' }}
+                          />
+                          <div>
+                            <h1 style={{ fontSize: '2.8rem', margin: 0, lineHeight: 1, fontWeight: '700' }}>
+                              {displayTemp}°C
+                            </h1>
+                            <p style={{ margin: '6px 0 0 0', textTransform: 'capitalize', opacity: 0.95, fontSize: '1rem', fontWeight: '500' }}>
+                              {displayDesc}
+                            </p>
+                          </div>
+                        </div>
+                        
+                        <div style={{ 
+                          display: 'grid', 
+                          gridTemplateColumns: '1fr 1fr', 
+                          gap: '12px',
+                          background: 'rgba(255,255,255,0.15)',
+                          backdropFilter: 'blur(10px)',
+                          borderRadius: '14px',
+                          padding: '14px',
+                          color: 'white'
+                        }}>
+                          {[
+                            { label: stat1Label, value: stat1Value, Icon: stat1Icon },
+                            { label: stat2Label, value: stat2Value, Icon: stat2Icon },
+                            { label: stat3Label, value: stat3Value, Icon: stat3Icon },
+                            { label: stat4Label, value: stat4Value, Icon: stat4Icon }
+                          ].map((stat, i) => (
+                            <div key={i}>
+                              <p style={{ margin: 0, fontSize: '0.7rem', opacity: 0.85, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <stat.Icon size={12} /> {stat.label}
+                              </p>
+                              <p style={{ margin: '4px 0 0 0', fontWeight: '700', fontSize: '0.95rem' }}>
+                                {stat.value}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+
+                        {forecast && forecast.length > 0 && (
+                          <div style={{ marginTop: '20px' }}>
+                            <h4 style={{ margin: '0 0 12px 0', fontSize: '0.9rem', opacity: 0.9, color: 'white' }}>7-Day Forecast</h4>
+                            <div style={{ 
+                              display: 'flex', 
+                              gap: '8px', 
+                              overflowX: 'auto', 
+                              paddingBottom: '8px' 
+                            }} className="forecast-scrollbar">
+                          {forecast.slice(0, 7).map((day, idx) => (
+                            <div key={idx} style={{ 
+                              background: 'rgba(255,255,255,0.15)', 
+                              backdropFilter: 'blur(10px)',
+                              cursor: 'pointer', // Make it clickable
+                              border: selectedForecastDay === day ? '2px solid white' : 'none', // Highlight selected day
+                              transition: 'all 0.2s ease',
+                              borderRadius: '12px', 
+                              padding: '10px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              minWidth: '60px',
+                              color: 'white'
+                            }}
+                            onClick={() => handleForecastDayClick(day)}>
+                              <span style={{ fontSize: '0.75rem', fontWeight: '600' }}>
+                                {new Date(day.date || day.dt * 1000 || Date.now() + (idx + 1) * 86400000).toLocaleDateString('en-US', { weekday: 'short' })}
+                              </span>
+                              <img 
+                                src={`http://openweathermap.org/img/wn/${day.icon || day.weather?.[0]?.icon || '01d'}@2x.png`} 
+                                alt="weather"
+                                style={{ width: '36px', height: '36px', margin: '4px 0' }}
+                                onError={(e) => e.target.style.display = 'none'}
+                              />
+                              <span style={{ fontSize: '0.85rem', fontWeight: '700' }}>
+                                {Math.round(day.temperature || day.temp?.day || day.temp || day.main?.temp || 0)}°
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                          </div>
+                        )}
                       </div>
-                      <div>
-                        <p style={{ margin: 0, fontSize: '0.7rem', opacity: 0.85, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Droplets size={12} /> Humidity
-                        </p>
-                        <p style={{ margin: '4px 0 0 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                          {weather.humidity || '--'}%
-                        </p>
-                      </div>
-                      <div>
-                        <p style={{ margin: 0, fontSize: '0.7rem', opacity: 0.85, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Wind size={12} /> Wind
-                        </p>
-                        <p style={{ margin: '4px 0 0 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                          {weather.windSpeed ? `${weather.windSpeed} km/h` : '--'}
-                        </p>
-                      </div>
-                      <div>
-                        <p style={{ margin: 0, fontSize: '0.7rem', opacity: 0.85, fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Eye size={12} /> Visibility
-                        </p>
-                        <p style={{ margin: '4px 0 0 0', fontWeight: '700', fontSize: '0.95rem' }}>
-                          {weather.visibility} km
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()
                 ) : null}
               </div>
             </motion.div>
@@ -1392,8 +1852,9 @@ const Dashboard = () => {
               transition={{ delay: 0.1 }}
               className="panel" 
               style={{ 
-                padding: '24px', 
-                borderRadius: '16px',
+                padding: '20px', 
+                borderRadius: '16px', 
+                overflowY: 'auto', // Allow scrolling for nearby places
                 flex: 1, 
                 display: 'flex', 
                 flexDirection: 'column', 
@@ -1500,8 +1961,7 @@ const Dashboard = () => {
                         }}
                         onClick={() => {
                           setSelectedNearbyPlace(place);
-                          setShowForm(true);
-                          setActiveTab('new-trip');
+                          navigate('/trip/new');
                         }}
                       >
                         {place.photo ? (
@@ -1665,7 +2125,7 @@ const Dashboard = () => {
           animate={{ scale: 1 }}
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
-          onClick={() => { setShowForm(true); setActiveTab('new-trip'); }}
+          onClick={() => navigate('/trip/new')}
           style={{
             position: 'fixed',
             bottom: '24px',

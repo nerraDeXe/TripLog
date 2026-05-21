@@ -1,8 +1,9 @@
   import { useState } from 'react';
   import { useNavigate } from 'react-router-dom';
   import axios from 'axios';
-  import { Compass, Eye, EyeOff, Loader2 } from 'lucide-react';
+  import { Compass, Eye, EyeOff, Loader2, Plane, Map, Globe, Camera, Briefcase, MapPin } from 'lucide-react';
   import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
+  import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
   const Login = () => {
     const [formData, setFormData] = useState({
@@ -15,6 +16,8 @@
     const [isLoading, setIsLoading] = useState(false);
     const [message, setMessage] = useState({ text: '', type: '' });
     const navigate = useNavigate();
+
+    useDocumentTitle(isLoginMode ? 'Login' : 'Sign Up');
 
     const handleInputChange = (e) => {
       const { name, value } = e.target;
@@ -134,8 +137,18 @@
     };
 
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-        <div className="panel" style={{ padding: '40px', width: '100%', maxWidth: '400px', textAlign: 'center' }}>
+      <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', backgroundColor: 'var(--bg-color)', overflow: 'hidden' }}>
+        {/* Subtle Background Icons */}
+        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'none', zIndex: 0 }}>
+          <Plane size={120} style={{ position: 'absolute', top: '10%', left: '10%', transform: 'rotate(15deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+          <Map size={160} style={{ position: 'absolute', bottom: '15%', left: '5%', transform: 'rotate(-15deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+          <Globe size={180} style={{ position: 'absolute', top: '15%', right: '5%', transform: 'rotate(-5deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+          <Camera size={110} style={{ position: 'absolute', bottom: '20%', right: '15%', transform: 'rotate(25deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+          <Briefcase size={130} style={{ position: 'absolute', top: '50%', left: '20%', transform: 'rotate(-10deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+          <MapPin size={90} style={{ position: 'absolute', top: '40%', right: '25%', transform: 'rotate(10deg)', color: 'var(--primary-color)', opacity: 0.15 }} />
+        </div>
+
+        <div className="panel" style={{ position: 'relative', zIndex: 1, padding: '40px', width: '100%', maxWidth: '400px', textAlign: 'center' }}>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
             <Compass size={48} color="var(--primary-color)" />
           </div>

@@ -85,7 +85,7 @@ router.post('/login', async (req, res) => {
     }
 
     // Set token expiry longer when rememberMe is true
-    const expiresIn = rememberMe ? '7d' : '1h';
+    const expiresIn = rememberMe ? '7d' : '24h';
     const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET || 'secretkey', { expiresIn });
     res.json({ token, expiresIn, user: { id: user.id, email: user.email } });
   } catch (error) {
@@ -186,7 +186,7 @@ router.get(
     const token = jwt.sign(
       { id: req.user.id, email: req.user.email },
       process.env.JWT_SECRET || 'secretkey',
-      { expiresIn: '1h' }
+      { expiresIn: '24h' }
     );
 
     res.json({
@@ -229,7 +229,7 @@ router.post('/google/callback', async (req, res) => {
       const jwtToken = jwt.sign(
         { id: user.id, email: user.email },
         process.env.JWT_SECRET || 'secretkey',
-        { expiresIn: '1h' }
+        { expiresIn: '24h' }
       );
       return res.json({
         token: jwtToken,
@@ -255,7 +255,7 @@ router.post('/google/callback', async (req, res) => {
       const jwtToken = jwt.sign(
         { id: user.id, email: user.email },
         process.env.JWT_SECRET || 'secretkey',
-        { expiresIn: '1h' }
+        { expiresIn: '24h' }
       );
       return res.json({
         token: jwtToken,
@@ -282,7 +282,7 @@ router.post('/google/callback', async (req, res) => {
     const jwtToken = jwt.sign(
       { id: user.id, email: user.email },
       process.env.JWT_SECRET || 'secretkey',
-      { expiresIn: '1h' }
+      { expiresIn: '24h' }
     );
 
     res.status(201).json({

@@ -22,7 +22,7 @@ const VerifyEmail = () => {
     }
   }, [token]);
 
-  const verifyEmail = async (verificationToken) => {
+  async function verifyEmail(verificationToken) {
     try {
       setStatus('loading');
       const response = await axios.post('http://localhost:5000/api/auth/verify-email', {
@@ -62,7 +62,7 @@ const VerifyEmail = () => {
   };
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', backgroundColor: '#f5f5f5' }}>
+    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
       <div className="panel" style={{ padding: '40px', width: '100%', maxWidth: '500px', textAlign: 'center' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
           <Compass size={48} color="var(--primary-color)" />

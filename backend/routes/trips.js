@@ -17,6 +17,21 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+// @route   GET /api/trips/:id
+// @desc    Get single trip by ID
+// @access  Private
+router.get('/:id', auth, async (req, res) => {
+  try {
+    const trip = await Trip.findById(req.params.id);
+    if (!trip) return res.status(404).json({ message: 'Trip not found' });
+    if (trip.userId.toString() !== req.user.id) return res.status(401).json({ message: 'Not authorized' });
+    res.json(trip);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
 // @route   POST /api/trips
 // @desc    Create a trip
 // @access  Private

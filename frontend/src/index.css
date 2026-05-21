@@ -111,6 +111,19 @@ h1, h2, h3 {
   color: var(--text-color);
 }
 
+/* Weather cards on gradient backgrounds — keep text light, not theme green */
+.weather-widget {
+  color: #fff;
+}
+
+.weather-widget h1,
+.weather-widget h2,
+.weather-widget h3,
+.weather-widget p,
+.weather-widget span {
+  color: inherit;
+}
+
 /* Button Styles */
 .btn {
   background: var(--primary-color);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap, Polyline, Tooltip } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, useMap, Polyline, Tooltip } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { 
   MapPin, Search, Plus, Trash2, Hotel, Save, X, Compass, ExternalLink, 
@@ -18,301 +18,35 @@ import {
   Wind, Sunrise, Sunset, Moon as MoonIcon, List
 } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { generateTripItineraryPdf } from '../utils/tripItineraryPdf';
 
-// Helper: Calculate driving time with realistic city speeds (25-30 km/h)
-const calculateRealisticTravelTime = (distanceKm) => {
-  if (!distanceKm || distanceKm <= 0) return 'N/A';
-  const avgSpeedKmh = 28;
-  const hours = distanceKm / avgSpeedKmh;
-  const totalMinutes = Math.round(hours * 60);
-  const hrs = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  
-  if (hrs === 0) return `${mins} min`;
-  if (mins === 0) return `${hrs} hr`;
-  return `${hrs}h ${mins}m`;
-};
+import { 
+  getPlaceSummary, getRouteLegColor, locationPhotoKey, fetchVenuePhotoForPin, 
+  createCustomIcon, isValidLocation, ensureLocationPhotosLoaded,
+  getCategoryIcon, calculateRealisticTravelTime
+} from '../utils/tripHelpers';
+import { CustomMarkerWithTooltip } from './trip-form/CustomMarkerWithTooltip';
+import { RecenterMap, FitRouteBounds } from './trip-form/MapHelpers';
+import { useWeather } from '../hooks/useWeather';
+import { useTravelTimes } from '../hooks/useTravelTimes';
+import { useExplorePlaces } from '../hooks/useExplorePlaces';
+import { BasicInfoSection } from './trip-form/BasicInfoSection';
+import { TimelineView } from './trip-form/TimelineView';
+import { LocationsTab } from './trip-form/tabs/LocationsTab';
+import { ItineraryTab } from './trip-form/tabs/ItineraryTab';
+import { PackingTab } from './trip-form/tabs/PackingTab';
+import { NotesTab } from './trip-form/tabs/NotesTab';
 
-// Helper: Convert meters to km for visibility
-const convertVisibilityToKm = (visibilityMeters) => {
-  if (!visibilityMeters || visibilityMeters <= 0) return 'N/A';
-  return (visibilityMeters / 1000).toFixed(1);
-};
 
-// Helper: Get weather gradient based on condition
-const getWeatherGradient = (condition) => {
-  const lowerCondition = condition?.toLowerCase() || '';
-  if (lowerCondition.includes('rain') || lowerCondition.includes('shower')) {
-    return 'linear-gradient(135deg, #1e3a5f 0%, #0f2b4a 100%)';
-  }
-  if (lowerCondition.includes('clear') || lowerCondition.includes('sun')) {
-    return 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)';
-  }
-  if (lowerCondition.includes('cloud')) {
-    return 'linear-gradient(135deg, #64748b 0%, #475569 100%)';
-  }
-  if (lowerCondition.includes('snow')) {
-    return 'linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%)';
-  }
-  return 'linear-gradient(135deg, #059669 0%, #047857 100%)';
-};
 
-// Helper: Get weather warning message
-const getWeatherWarning = (condition, temp) => {
-  const lowerCondition = condition?.toLowerCase() || '';
-  if (lowerCondition.includes('rain') || lowerCondition.includes('shower')) {
-    return { icon: Umbrella, message: 'Bring an umbrella!', severity: 'warning' };
-  }
-  if (lowerCondition.includes('thunderstorm')) {
-    return { icon: AlertTriangle, message: 'Thunderstorms expected - stay safe!', severity: 'danger' };
-  }
-  if (temp > 35) {
-    return { icon: Sun, message: 'Very hot! Stay hydrated.', severity: 'warning' };
-  }
-  if (temp < 10) {
-    return { icon: AlertTriangle, message: 'Cold weather - pack warm clothes!', severity: 'info' };
-  }
-  return null;
-};
-
-// Helper: Get category icon component
-const getCategoryIcon = (category) => {
-  const lowerCat = category?.toLowerCase() || '';
-  if (lowerCat.includes('restaurant') || lowerCat.includes('food')) return UtensilsCrossed;
-  if (lowerCat.includes('cafe') || lowerCat.includes('coffee')) return CoffeeIcon;
-  if (lowerCat.includes('hotel') || lowerCat.includes('lodging')) return Hotel;
-  if (lowerCat.includes('museum') || lowerCat.includes('gallery')) return Landmark;
-  if (lowerCat.includes('park') || lowerCat.includes('garden')) return TreePine;
-  if (lowerCat.includes('attraction') || lowerCat.includes('landmark')) return Building;
-  if (lowerCat.includes('shopping')) return ShoppingBag;
-  if (lowerCat.includes('movie') || lowerCat.includes('theater')) return Film;
-  if (lowerCat.includes('music') || lowerCat.includes('concert')) return Music;
-  if (lowerCat.includes('beach')) return Umbrella;
-  if (lowerCat.includes('mountain')) return Mountain;
-  return MapPin;
-};
-
-// Helper: Get place summary (short name)
-const getPlaceSummary = (place) => {
-  if (!place) return 'Unknown location';
-  if (typeof place === 'string') return place.split(',')[0];
-  const name = place.name || place.display_name || '';
-  return name.split(',')[0];
-};
-
-const locationPhotoKey = (loc) =>
-  `${Number(loc.lat).toFixed(5)}|${Number(loc.lon).toFixed(5)}|${String(loc.name || '').slice(0, 160)}`;
-
-async function fetchVenuePhotoForPin(loc) {
-  const namePart = (loc.name || '').split(',')[0].trim();
-  const q = new URLSearchParams({ lat: String(loc.lat), lon: String(loc.lon), name: namePart });
-  const res = await fetch(`http://localhost:5000/api/places/venue-photo?${q}`);
-  if (!res.ok) return null;
-  return res.json();
-}
-
-// Custom Marker with Tooltip component
-const CustomMarkerWithTooltip = ({ position, icon, children, tooltipContent, onClick, onAddToDestinations, onSaveToFavorites, isFavorite }) => {
-  const [showTooltip, setShowTooltip] = useState(false);
-  
-  return (
-    <Marker 
-      position={position}
-      icon={icon}
-      eventHandlers={{
-        mouseover: () => setShowTooltip(true),
-        mouseout: () => setShowTooltip(false),
-        click: onClick
-      }}
-    >
-      {showTooltip && (
-        <Tooltip 
-          permanent={false} 
-          direction="top" 
-          offset={[0, -20]}
-          opacity={0.95}
-          className="custom-tooltip"
-        >
-          <div style={{ 
-            padding: '8px 12px', 
-            minWidth: '200px',
-            maxWidth: '280px',
-            backgroundColor: 'white',
-            borderRadius: '12px',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-            border: '1px solid #e2e8f0',
-            fontSize: '0.8rem'
-          }}>
-            {tooltipContent}
-            <div style={{ 
-              display: 'flex', 
-              gap: '8px', 
-              marginTop: '10px',
-              borderTop: '1px solid #e2e8f0',
-              paddingTop: '8px'
-            }}>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAddToDestinations();
-                }}
-                style={{
-                  flex: 1,
-                  padding: '4px 8px',
-                  backgroundColor: 'var(--primary-color)',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontSize: '0.7rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '4px'
-                }}
-              >
-                <PlusCircle size={12} /> Add
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSaveToFavorites();
-                }}
-                style={{
-                  flex: 1,
-                  padding: '4px 8px',
-                  backgroundColor: isFavorite ? '#fbbf24' : '#f1f5f9',
-                  color: isFavorite ? 'white' : '#64748b',
-                  border: 'none',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontSize: '0.7rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '4px'
-                }}
-              >
-                <Heart size={12} fill={isFavorite ? 'white' : 'none'} /> {isFavorite ? 'Saved' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </Tooltip>
-      )}
-      {children}
-    </Marker>
-  );
-};
-
-const RecenterMap = ({ location }) => {
-  const map = useMap();
-  useEffect(() => {
-    if (location && location.length === 2 && location[0] && location[1]) {
-      map.flyTo([location[0], location[1]], 13, { duration: 1.5 });
-    }
-  }, [location, map]);
-  return null;
-};
-
-// Create custom marker icons with category-specific colors
-const createCustomIcon = (color, number = null, category = null) => {
-  if (typeof L === 'undefined' || !L.divIcon) return null;
-  
-  let iconChar = '';
-  let bgColor = color;
-  
-  if (category) {
-    const lowerCat = category.toLowerCase();
-    if (lowerCat.includes('restaurant')) {
-      iconChar = '🍽️';
-      bgColor = '#3b82f6';
-    } else if (lowerCat.includes('cafe')) {
-      iconChar = '☕';
-      bgColor = '#8b5cf6';
-    } else if (lowerCat.includes('museum')) {
-      iconChar = '🏛️';
-      bgColor = '#a855f7';
-    } else if (lowerCat.includes('park')) {
-      iconChar = '🌳';
-      bgColor = '#22c55e';
-    } else if (lowerCat.includes('hotel')) {
-      iconChar = '🏨';
-      bgColor = '#ef4444';
-    } else if (lowerCat.includes('attraction')) {
-      iconChar = '🎯';
-      bgColor = '#f59e0b';
-    } else {
-      iconChar = '📍';
-    }
-  } else {
-    iconChar = number ? number.toString() : '📍';
-  }
-  
-  const iconContent = iconChar;
-  
-  return L.divIcon({
-    className: 'custom-marker',
-    html: `<div style="
-      background: ${bgColor};
-      width: ${number ? '32px' : '36px'};
-      height: ${number ? '32px' : '36px'};
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: white;
-      font-weight: bold;
-      font-size: ${number ? '14px' : '16px'};
-      border: 3px solid white;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
-      transition: transform 0.2s, box-shadow 0.2s;
-      cursor: pointer;
-    " class="marker-pin">${iconContent}</div>`,
-    iconSize: [number ? 32 : 36, number ? 32 : 36],
-    iconAnchor: [number ? 16 : 18, number ? 32 : 36],
-    popupAnchor: [0, -18]
-  });
-};
-
-// Validate location helper (accept numeric strings from API/DB)
-const isValidLocation = (loc) => {
-  if (!loc) return false;
-  const lat = Number(loc.lat);
-  const lon = Number(loc.lon);
-  return !Number.isNaN(lat) &&
-    !Number.isNaN(lon) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lon >= -180 &&
-    lon <= 180;
-};
-
-async function ensureLocationPhotosLoaded(locs) {
-  const out = [];
-  for (const loc of locs) {
-    if (!isValidLocation(loc)) continue;
-    if (loc.photo) {
-      out.push(loc);
-      continue;
-    }
-    try {
-      const data = await fetchVenuePhotoForPin(loc);
-      if (data?.photo) {
-        out.push({ ...loc, photo: data.photo, ...(data.fsq_id ? { fsq_id: data.fsq_id } : {}) });
-      } else {
-        out.push(loc);
-      }
-    } catch {
-      out.push(loc);
-    }
-  }
-  return out;
-}
-
-const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace }) => {
+const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace, readOnly = false }) => {
   const { formatDistance, isDarkMode, toggleDarkMode } = useSettings();
+  
+  const [isEditMode, setIsEditMode] = useState(!readOnly);
+
+  useEffect(() => {
+    setIsEditMode(!readOnly);
+  }, [readOnly, trip]);
 
   const headerSecondaryBtn = {
     background: isDarkMode ? 'rgba(255,255,255,0.08)' : 'var(--bg-color)',
@@ -327,35 +61,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     fontSize: '0.9rem',
   };
   
-  // FIXED: Only load saved data if there's no trip prop (new trip) AND we're not editing
-  // Also don't load saved data if this is a new trip - start fresh!
-  const loadSavedData = () => {
-    // DON'T load saved data for new trips - this was causing the default trips to appear
-    if (!trip) {
-      return null;
-    }
-    try {
-      const savedTrip = localStorage.getItem('currentTrip');
-      if (savedTrip && trip && trip._id === JSON.parse(savedTrip)?._id) {
-        const parsed = JSON.parse(savedTrip);
-        if (parsed.locations) {
-          parsed.locations = parsed.locations.filter(isValidLocation);
-        }
-        return parsed;
-      }
-    } catch (err) {
-      console.error('Error loading saved trip:', err);
-    }
-    return null;
-  };
-  
-  const savedData = loadSavedData();
-  
   // Get valid initial location
   const getValidInitialLocation = () => {
-    if (savedData?.locations?.length > 0 && isValidLocation(savedData.locations[0])) {
-      return [savedData.locations[0].lat, savedData.locations[0].lon];
-    }
     if (trip?.locations?.length > 0 && isValidLocation(trip.locations[0])) {
       return [trip.locations[0].lat, trip.locations[0].lon];
     }
@@ -368,55 +75,46 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   // FIXED: Initialize with empty values for new trip (not savedData)
   const [name, setName] = useState(() => {
     if (trip?.name) return trip.name;
-    if (savedData?.name) return savedData.name;
     return '';
   });
   
   const [locations, setLocations] = useState(() => {
     if (trip?.locations?.length > 0) return trip.locations.filter(isValidLocation);
-    if (savedData?.locations?.length > 0) return savedData.locations.filter(isValidLocation);
     return [];
   });
   
   const [startDate, setStartDate] = useState(() => {
     if (trip?.startDate) return new Date(trip.startDate).toISOString().split('T')[0];
-    if (savedData?.startDate) return savedData.startDate;
     return '';
   });
   
   const [endDate, setEndDate] = useState(() => {
     if (trip?.endDate) return new Date(trip.endDate).toISOString().split('T')[0];
-    if (savedData?.endDate) return savedData.endDate;
     return '';
   });
   
   const [accommodations, setAccommodations] = useState(() => {
     if (trip?.accommodations?.length > 0) return trip.accommodations.filter(isValidLocation);
-    if (savedData?.accommodations?.length > 0) return savedData.accommodations.filter(isValidLocation);
     return [];
   });
   
   const [notes, setNotes] = useState(() => {
     if (trip?.notes) return trip.notes;
-    if (savedData?.notes) return savedData.notes;
     return '';
   });
   
   const [checklist, setChecklist] = useState(() => {
     if (trip?.checklist?.length > 0) return trip.checklist;
-    if (savedData?.checklist?.length > 0) return savedData.checklist;
     return [];
   });
   
   const [itinerary, setItinerary] = useState(() => {
     if (trip?.itinerary?.length > 0) return trip.itinerary;
-    if (savedData?.itinerary?.length > 0) return savedData.itinerary;
     return [];
   });
   
   const [status, setStatus] = useState(() => {
     if (trip?.status) return trip.status;
-    if (savedData?.status) return savedData.status;
     return 'Upcoming';
   });
   
@@ -424,8 +122,8 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notification, setNotification] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
-  const [weatherData, setWeatherData] = useState({});
-  const [travelTimes, setTravelTimes] = useState({});
+  const { weatherData, weatherLoading } = useWeather(locations);
+  const { travelTimes } = useTravelTimes(locations);
   const [searchAlongRoute, setSearchAlongRoute] = useState(false);
   const [routeBufferPlaces, setRouteBufferPlaces] = useState([]);
   const [showTimelineView, setShowTimelineView] = useState(true);
@@ -438,15 +136,73 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [hoveredMarker, setHoveredMarker] = useState(null);
   const [totalDistance, setTotalDistance] = useState(0);
   const [shareableLink, setShareableLink] = useState(null);
-  const [stayDurations, setStayDurations] = useState({});
+  const [stayDurations, setStayDurations] = useState(trip?.stayDurations || {});
 
-  // Autosave state
+  const resetFormState = () => {
+    setName(trip?.name || '');
+    setLocations(trip?.locations?.filter(isValidLocation) || []);
+    setStartDate(trip?.startDate ? new Date(trip.startDate).toISOString().split('T')[0] : '');
+    setEndDate(trip?.endDate ? new Date(trip.endDate).toISOString().split('T')[0] : '');
+    setAccommodations(trip?.accommodations?.filter(isValidLocation) || []);
+    setNotes(trip?.notes || '');
+    setChecklist(trip?.checklist || []);
+    setItinerary(trip?.itinerary || []);
+    setStatus(trip?.status || 'Upcoming');
+    setFavorites(trip?.favorites || []);
+    setStayDurations(trip?.stayDurations || {});
+    setDirty(false);
+  };
+
+  const handleCancel = () => {
+    if (trip) { // We are editing an existing trip
+      resetFormState();
+      setIsEditMode(false);
+    } else { // We are creating a new trip, go back to dashboard
+      onCancel();
+    }
+  };
+
+  const handleStartDateChange = (newVal) => {
+    const hasDates = locations.some(loc => loc.date);
+    if (hasDates) {
+      const confirmReset = window.confirm("Changing the trip dates will reset the visit dates for all destinations. Do you want to proceed?");
+      if (!confirmReset) return;
+      // Reset dates
+      const resetLocs = locations.map(loc => {
+        const { date, ...rest } = loc;
+        return rest;
+      });
+      setLocations(resetLocs);
+    }
+    setStartDate(newVal);
+    if (endDate && endDate < newVal) {
+      setEndDate('');
+    }
+  };
+
+  const handleEndDateChange = (newVal) => {
+    const hasDates = locations.some(loc => loc.date);
+    if (hasDates) {
+      const confirmReset = window.confirm("Changing the trip dates will reset the visit dates for all destinations. Do you want to proceed?");
+      if (!confirmReset) return;
+      // Reset dates
+      const resetLocs = locations.map(loc => {
+        const { date, ...rest } = loc;
+        return rest;
+      });
+      setLocations(resetLocs);
+    }
+    setEndDate(newVal);
+  };
+
+  // Save state
   const [draftId, setDraftId] = useState(trip?._id || null);
   const [isSaving, setIsSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
-  const autosaveTimerRef = useRef(null);
-  const saveLockRef = useRef(false);
+  const [showUnsavedLeaveModal, setShowUnsavedLeaveModal] = useState(false);
+  const pendingLeaveActionRef = useRef(null);
+  const initialMountRef = useRef(true);
   const locationPhotoEnrichKeysRef = useRef(new Set());
 
   // Search state
@@ -458,14 +214,17 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const itinTimerRefs = useRef({});
   
   // Explore state
-  const [localExplorePlaces, setLocalExplorePlaces] = useState(explorePlaces || []);
-  const [showExplorePlaces, setShowExplorePlaces] = useState(true);
-  const [exploreRange, setExploreRange] = useState('5000');
-  const [exploreOffset, setExploreOffset] = useState(0);
-  const [exploreLoading, setExploreLoading] = useState(false);
-  const [exploreHasMore, setExploreHasMore] = useState(true);
-  const [exploreCategory, setExploreCategory] = useState('all');
-  const [exploreNotice, setExploreNotice] = useState(null);
+  const {
+    localExplorePlaces, setLocalExplorePlaces,
+    showExplorePlaces, setShowExplorePlaces,
+    exploreRange, setExploreRange,
+    exploreOffset, setExploreOffset,
+    exploreLoading, setExploreLoading,
+    exploreHasMore, setExploreHasMore,
+    exploreCategory, setExploreCategory,
+    exploreNotice, setExploreNotice,
+    fetchExplorePlaces
+  } = useExplorePlaces(locations, explorePlaces, userLocation || initialLocation);
 
   // Itinerary place search state
   const [itinSearchQuery, setItinSearchQuery] = useState({});
@@ -476,6 +235,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [hotelResults, setHotelResults] = useState([]);
   const [searchingHotels, setSearchingHotels] = useState(false);
   const [hotelLoading, setHotelLoading] = useState(false);
+  const [activeHotelSearchIndex, setActiveHotelSearchIndex] = useState(null);
 
   // Detail modal state
   const [detailModal, setDetailModal] = useState(null);
@@ -484,7 +244,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   // Favorites state
   const [favorites, setFavorites] = useState(() => {
     if (trip?.favorites?.length > 0) return trip.favorites;
-    if (savedData?.favorites?.length > 0) return savedData.favorites;
     return [];
   });
   const [showPackingTemplates, setShowPackingTemplates] = useState(false);
@@ -494,9 +253,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   const [calculatingDistance, setCalculatingDistance] = useState(null);
   const [routeGeometries, setRouteGeometries] = useState({});
   const [showRouteOnMap, setShowRouteOnMap] = useState(false);
-  const [weatherLoading, setWeatherLoading] = useState(false);
 
   // Add selected nearby place to locations if provided
+  const today = new Date().toISOString().split('T')[0];
+
   useEffect(() => {
     if (selectedNearbyPlace && selectedNearbyPlace.lat && selectedNearbyPlace.lon) {
       const exists = locations.some(loc => 
@@ -601,44 +361,21 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     showNotification('Shareable link copied to clipboard!', 'success');
   };
 
-  // FIXED: Only autosave if we're editing an existing trip OR if we have a name
   useEffect(() => {
-    const saveToLocalStorage = () => {
-      // Don't autosave empty new trips
-      if (!trip && !name && locations.length === 0) {
-        return;
-      }
-      const tripData = {
-        _id: trip?._id,
-        name,
-        locations: locations.filter(isValidLocation),
-        startDate,
-        endDate,
-        accommodations: accommodations.filter(isValidLocation),
-        notes,
-        checklist,
-        itinerary,
-        status,
-        favorites,
-        stayDurations
-      };
-      localStorage.setItem('currentTrip', JSON.stringify(tripData));
-      setLastSaved(new Date());
-      setDirty(false);
-    };
-    
-    const timer = setTimeout(() => {
-      if (dirty && (trip || name || locations.length > 0)) {
-        saveToLocalStorage();
-      }
-    }, 2000);
-    
-    return () => clearTimeout(timer);
-  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations, dirty, trip]);
+    if (initialMountRef.current) {
+      initialMountRef.current = false;
+      return;
+    }
+    if (isEditMode) {
+      setDirty(true);
+    }
+  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations, isEditMode]);
 
   useEffect(() => {
-    setDirty(true);
-  }, [name, locations, startDate, endDate, accommodations, notes, checklist, itinerary, status, favorites, stayDurations]);
+    if (typeof onDirtyChange === 'function') {
+      onDirtyChange(dirty);
+    }
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     const checkLeaflet = () => {
@@ -656,81 +393,9 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     setTotalDistance(total);
   }, [distanceData, status, locations]);
 
-  useEffect(() => {
-    const fetchWeather = async () => {
-      const validLocations = locations.filter(isValidLocation);
-      if (validLocations.length === 0) return;
-      setWeatherLoading(true);
-      const weatherResults = {};
-      
-      for (const loc of validLocations) {
-        try {
-          const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code,precipitation,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min`);
-          const data = await res.json();
-          
-          const getWeatherIcon = (code) => {
-            if (code === 0) return { icon: Sun, label: 'Clear sky', color: '#fbbf24' };
-            if (code <= 3) return { icon: Cloud, label: 'Partly cloudy', color: '#94a3b8' };
-            if (code >= 51 && code <= 67) return { icon: CloudRain, label: 'Rainy', color: '#60a5fa' };
-            if (code >= 95) return { icon: CloudRain, label: 'Thunderstorm', color: '#ef4444' };
-            return { icon: Cloud, label: 'Cloudy', color: '#94a3b8' };
-          };
-          
-          const weather = getWeatherIcon(data.current?.weather_code || 0);
-          const visibilityKm = convertVisibilityToKm(data.current?.visibility);
-          
-          weatherResults[loc.name] = {
-            temp: data.current?.temperature_2m,
-            condition: weather.label,
-            icon: weather.icon,
-            color: weather.color,
-            precipitation: data.current?.precipitation,
-            visibility: visibilityKm,
-            gradient: getWeatherGradient(weather.label),
-            warning: getWeatherWarning(weather.label, data.current?.temperature_2m)
-          };
-        } catch (err) {
-          console.error('Weather fetch error:', err);
-        }
-      }
-      
-      setWeatherData(weatherResults);
-      setWeatherLoading(false);
-    };
-    
-    fetchWeather();
-  }, [locations]);
 
-  useEffect(() => {
-    const calculateTravelTimes = async () => {
-      const validLocations = locations.filter(isValidLocation);
-      if (validLocations.length < 2) return;
-      const times = {};
-      
-      for (let i = 0; i < validLocations.length - 1; i++) {
-        const from = validLocations[i];
-        const to = validLocations[i + 1];
-        try {
-          const res = await fetch(`http://localhost:5000/api/trips/distance/calculate?fromLat=${from.lat}&fromLon=${from.lon}&toLat=${to.lat}&toLon=${to.lon}`);
-          const data = await res.json();
-          const distanceKm = data.distance?.km || 0;
-          const realisticTime = calculateRealisticTravelTime(distanceKm);
-          
-          times[`${i}-${i+1}`] = {
-            duration: realisticTime,
-            km: distanceKm,
-            rawDuration: data.distance?.estimatedDrivingTime || 'N/A'
-          };
-        } catch (err) {
-          console.error('Travel time error:', err);
-        }
-      }
-      
-      setTravelTimes(times);
-    };
-    
-    calculateTravelTimes();
-  }, [locations]);
+
+
 
   useEffect(() => {
     const fetchAdditionalPlaces = async () => {
@@ -791,10 +456,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   };
   
-  const showNotification = (message, type = 'success') => {
+  function showNotification(message, type = 'success') {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 3000);
-  };
+  }
 
   useEffect(() => {
     locations.forEach((loc) => {
@@ -819,7 +484,19 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     });
   }, [locations]);
 
+  const showEditModeNotification = () => {
+    showNotification('Switch to Edit Mode to make changes.', 'warning');
+  };
+
   const addLocationFromMarker = (place) => {
+    if (!isEditMode) {
+      showEditModeNotification();
+      return;
+    }
+    if (!startDate || !endDate) {
+      showNotification('Please select Start Date and End Date first.', 'warning');
+      return;
+    }
     if (!place || !place.lat || !place.lon) {
       showNotification('Invalid location data', 'error');
       return;
@@ -844,32 +521,26 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     showNotification(`Added "${getPlaceSummary(newLoc)}" to destinations`);
   };
 
+  const hasDestinations = locations.filter(isValidLocation).length > 0;
+
   const exportToPDF = async () => {
+    if (!hasDestinations) {
+      showNotification('Add at least one destination before exporting to PDF.', 'warning');
+      return;
+    }
     setIsExporting(true);
     try {
-      const element = document.getElementById('trip-content');
-      if (!element) throw new Error('Content element not found');
-      const canvas = await html2canvas(element, { scale: 2, backgroundColor: '#ffffff' });
-      const imgData = canvas.toDataURL('image/png');
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const imgWidth = 210;
-      const pageHeight = 295;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      let heightLeft = imgHeight;
-      let position = 0;
-      
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-      
-      while (heightLeft >= 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-      
-      pdf.save(`${name || 'trip'}-itinerary.pdf`);
-      showNotification('PDF exported successfully!');
+      await generateTripItineraryPdf({
+        tripName: name,
+        startDate,
+        endDate,
+        status,
+        destinations: locations.filter(isValidLocation),
+        travelTimes,
+        formatDistance,
+        totalDistance: status === 'Completed' ? totalDistance : 0,
+      });
+      showNotification('Trip itinerary PDF downloaded!');
     } catch (err) {
       console.error('PDF export error:', err);
       showNotification('Failed to export PDF', 'error');
@@ -894,102 +565,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   };
 
-  const fetchExplorePlaces = (offset = 0, append = false) => {
-    const validLocations = locations.filter(isValidLocation);
-    if (validLocations.length === 0) {
-      setExploreLoading(false);
-      return;
-    }
-    const lastLoc = validLocations[validLocations.length - 1];
-    if (!lastLoc.lat || !lastLoc.lon) {
-      setExploreLoading(false);
-      return;
-    }
-    setExploreLoading(true);
-    if (!append) {
-      setExploreNotice(null);
-    }
-    fetch(`http://localhost:5000/api/places?lat=${lastLoc.lat}&lon=${lastLoc.lon}&radius=${exploreRange}&offset=${offset}`)
-      .then(async (res) => {
-        let data;
-        try {
-          data = await res.json();
-        } catch {
-          data = null;
-        }
-        if (!res.ok) {
-          const msg =
-            (data && typeof data.error === 'string' && data.error) ||
-            `Could not load nearby places (${res.status}).`;
-          if (!append) {
-            setLocalExplorePlaces([]);
-          }
-          setExploreNotice(msg);
-          setShowExplorePlaces(true);
-          setExploreHasMore(false);
-          return;
-        }
-        if (!Array.isArray(data)) {
-          if (!append) {
-            setLocalExplorePlaces([]);
-          }
-          setExploreNotice('Could not load nearby places.');
-          setShowExplorePlaces(true);
-          setExploreHasMore(false);
-          return;
-        }
-        let filteredData = data;
-        if (exploreCategory !== 'all') {
-          filteredData = data.filter(p => p.category?.toLowerCase().includes(exploreCategory.toLowerCase()));
-        }
-        filteredData = filteredData.filter(p => p.lat && p.lon);
-        filteredData = filteredData.map(p => ({
-          ...p,
-          markerCategory: p.category?.toLowerCase().includes('restaurant') ? 'restaurant' :
-                          p.category?.toLowerCase().includes('cafe') ? 'cafe' :
-                          p.category?.toLowerCase().includes('museum') ? 'museum' :
-                          p.category?.toLowerCase().includes('park') ? 'park' :
-                          p.category?.toLowerCase().includes('hotel') ? 'hotel' : 'attraction'
-        }));
-        if (append) {
-          setLocalExplorePlaces(prev => [...prev, ...filteredData]);
-          if (filteredData.length > 0) {
-            setExploreNotice(null);
-          }
-        } else {
-          setLocalExplorePlaces(filteredData);
-          if (filteredData.length === 0) {
-            setExploreNotice(
-              data.length === 0
-                ? 'No nearby places were found for this location.'
-                : 'No places match this category. Try "All" or another category.'
-            );
-          } else {
-            setExploreNotice(null);
-          }
-        }
-        setShowExplorePlaces(true);
-        setExploreHasMore(data.length >= 10);
-      })
-      .catch((err) => {
-        console.error('Dynamic Explore Error', err);
-        if (!append) {
-          setLocalExplorePlaces([]);
-        }
-        setExploreNotice('Could not load nearby places. Check your connection and try again.');
-        setShowExplorePlaces(true);
-        setExploreHasMore(false);
-      })
-      .finally(() => setExploreLoading(false));
-  };
 
-  useEffect(() => {
-    if (locations.length > 0) {
-      setExploreOffset(0);
-      setExploreLoading(true);
-      fetchExplorePlaces(0, false);
-    }
-  }, [locations, exploreRange, exploreCategory]);
 
   useEffect(() => {
     if (startDate && endDate) {
@@ -1080,6 +656,10 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
   }, [searchQuery]);
 
   const addLocation = (loc) => {
+    if (!startDate || !endDate) {
+      showNotification('Please select Start Date and End Date first.', 'warning');
+      return;
+    }
     const newLoc = { name: loc.display_name, lat: parseFloat(loc.lat), lon: parseFloat(loc.lon) };
     setLocations([...locations, newLoc]);
     setMapCenter([newLoc.lat, newLoc.lon]);
@@ -1113,26 +693,48 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     }
   };
 
-  const handleHotelSearch = async () => {
-    const validLocations = locations.filter(isValidLocation);
-    if (validLocations.length === 0) return showNotification("Please add at least one location first to find hotels nearby.", 'warning');
+  const handleHotelSearchForDestination = async (loc, idx) => {
+    if (activeHotelSearchIndex === idx) {
+      setActiveHotelSearchIndex(null);
+      setHotelResults([]);
+      return;
+    }
+    setActiveHotelSearchIndex(idx);
     setSearchingHotels(true);
-    const primaryLoc = validLocations[0];
+    setHotelResults([]);
     try {
-      const res = await fetch(`http://localhost:5000/api/places?lat=${primaryLoc.lat}&lon=${primaryLoc.lon}&query=hotel`);
+      const res = await fetch(`http://localhost:5000/api/places?lat=${loc.lat}&lon=${loc.lon}&query=hotel`);
       const data = await res.json();
       setHotelResults(data);
     } catch (err) {
       console.error("Hotel Search Error", err);
+      showNotification("Failed to search hotels for this destination", "error");
     } finally {
       setSearchingHotels(false);
     }
   };
 
-  const addHotel = (hotel) => {
+  const addHotel = (hotel, destinationName) => {
     if (!hotel.lat || !hotel.lon) return;
-    setAccommodations([...accommodations, { name: hotel.name, address: hotel.address, fsq_id: hotel.fsq_id, lat: hotel.lat, lon: hotel.lon }]);
-    setHotelResults([]);
+    const alreadyAdded = accommodations.some(acc =>
+      (acc.fsq_id && hotel.fsq_id && acc.fsq_id === hotel.fsq_id) ||
+      (Math.abs(acc.lat - hotel.lat) < 0.0001 && Math.abs(acc.lon - hotel.lon) < 0.0001)
+    );
+    if (alreadyAdded) {
+      showNotification(`"${hotel.name}" is already in accommodations`, 'info');
+      return;
+    }
+    setAccommodations([
+      ...accommodations,
+      {
+        name: hotel.name,
+        address: hotel.address,
+        fsq_id: hotel.fsq_id,
+        lat: hotel.lat,
+        lon: hotel.lon,
+        destination: destinationName
+      }
+    ]);
     showNotification(`Added "${hotel.name}" to accommodations`);
   };
 
@@ -1141,6 +743,119 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     const removed = newAcc.splice(index, 1);
     setAccommodations(newAcc);
     showNotification(`Removed "${removed[0].name}" from accommodations`, 'info');
+  };
+
+  const handleLeaveAttempt = (action) => {
+    if (!dirty) {
+      action();
+      return;
+    }
+    pendingLeaveActionRef.current = action;
+    setShowUnsavedLeaveModal(true);
+  };
+
+  const confirmLeave = () => {
+    setShowUnsavedLeaveModal(false);
+    if (pendingLeaveActionRef.current) {
+      pendingLeaveActionRef.current();
+      pendingLeaveActionRef.current = null;
+    }
+  };
+
+  const cancelLeave = () => {
+    pendingLeaveActionRef.current = null;
+    setShowUnsavedLeaveModal(false);
+  };
+
+  const renderHotelSearchDrawer = (loc, idx) => {
+    if (!isEditMode || activeHotelSearchIndex !== idx) return null;
+    return (
+      <div style={{
+        marginTop: '12px',
+        padding: '16px',
+        background: isDarkMode ? '#0f172a' : '#f8fafc',
+        borderRadius: '8px',
+        border: `1px solid var(--primary-color)`,
+        boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+        color: 'var(--text-color)',
+        boxSizing: 'border-box'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h4 style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Hotel size={16} style={{ color: 'var(--primary-color)' }} />
+            Hotels near {getPlaceSummary(loc)}
+          </h4>
+          <button 
+            type="button"
+            onClick={() => { setActiveHotelSearchIndex(null); setHotelResults([]); }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {searchingHotels ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 0', gap: '12px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+            <div style={{ width: '18px', height: '18px', border: '2px solid var(--primary-color)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+            <span>Searching premium accommodations...</span>
+          </div>
+        ) : hotelResults.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '16px 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+            No hotels found nearby.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto', paddingRight: '4px' }}>
+            {hotelResults.map((hotel, hIdx) => {
+              const isAdded = accommodations.some(acc =>
+                (acc.fsq_id && hotel.fsq_id && acc.fsq_id === hotel.fsq_id) ||
+                (Math.abs(acc.lat - hotel.lat) < 0.0001 && Math.abs(acc.lon - hotel.lon) < 0.0001)
+              );
+              return (
+                <div key={hIdx} style={{
+                  padding: '10px 12px',
+                  background: 'var(--panel-bg)',
+                  border: `1px solid var(--panel-border)`,
+                  borderRadius: '6px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  transition: 'border-color 0.2s'
+                }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-color)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hotel.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hotel.address}</div>
+                  </div>
+                  {isEditMode && (
+                    <button
+                      type="button"
+                      onClick={() => isAdded ? null : addHotel(hotel, getPlaceSummary(loc))}
+                      disabled={isAdded}
+                      style={{
+                        padding: '6px 12px',
+                        background: isAdded ? '#10B981' : 'var(--primary-color)',
+                        border: 'none',
+                        borderRadius: '6px',
+                        color: 'white',
+                        cursor: isAdded ? 'default' : 'pointer',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        flexShrink: 0
+                      }}
+                    >
+                      {isAdded ? <>✓ Added</> : <>+ Add</>}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const handleSave = async () => {
@@ -1166,10 +881,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         favorites,
         stayDurations,
       };
-      await onSave(tripData);
-      localStorage.removeItem('currentTrip');
+      const savedTrip = await onSave(tripData);
       setLastSaved(new Date());
       setDirty(false);
+      if (trip) {
+        setIsEditMode(false);
+      }
       showNotification(`Trip "${name}" saved successfully!`);
     } catch (err) {
       console.error(err);
@@ -1225,7 +942,6 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     { id: 'locations', label: 'Places', icon: MapPin },
     { id: 'itinerary', label: 'Itinerary', icon: Calendar },
     { id: 'packing', label: 'Packing', icon: CheckCircle },
-    { id: 'hotels', label: 'Hotels', icon: Hotel },
     { id: 'notes', label: 'Notes', icon: Info },
   ];
 
@@ -1263,7 +979,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         )}
         
         {weather && (
-          <div style={{
+          <div className={weather.gradient ? 'weather-widget' : ''} style={{
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
@@ -1271,7 +987,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             background: weather.gradient || '#f1f5f9',
             borderRadius: '8px',
             marginBottom: '8px',
-            color: weather.gradient ? 'white' : '#1e293b'
+            color: weather.gradient ? undefined : '#1e293b'
           }}>
             {React.createElement(weather.icon, { size: 14 })}
             <span style={{ fontSize: '0.7rem' }}>{weather.temp}°C • {weather.condition}</span>
@@ -1344,14 +1060,46 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
     setItinSearchResults({ ...itinSearchResults, [idx]: [] });
   };
 
-  const applyPackingTemplate = (templateId) => {
-    const template = packingTemplates.find(t => t.id === templateId);
-    if (template && template.items) {
-      const newItems = template.items.map(item => ({ name: item, checked: false }));
-      setChecklist([...checklist, ...newItems]);
+  const getDateString = (date) => {
+    if (!date) return '';
+    return typeof date === 'string'
+      ? date.substring(0, 10)
+      : new Date(date).toISOString().substring(0, 10);
+  };
+
+  const getItineraryPlacesForDay = (day) => {
+    const dayDate = getDateString(day.date);
+    const locationsForDay = locations
+      .filter(loc => loc.date && getDateString(loc.date) === dayDate)
+      .map(loc => ({
+        name: getPlaceSummary(loc),
+        lat: loc.lat,
+        lon: loc.lon
+      }));
+
+    return locationsForDay.length > 0 ? locationsForDay : (day.places || []);
+  };
+
+  const applyPackingTemplate = async (templateId) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/packing-templates/${templateId}`);
+      if (!res.ok) throw new Error('Failed to fetch template');
+      const data = await res.json();
+      
+      if (data && data.categories) {
+        const newItems = [];
+        data.categories.forEach(cat => {
+          cat.items.forEach(item => {
+            newItems.push({ name: item, checked: false });
+          });
+        });
+        setChecklist(prev => [...prev, ...newItems]);
+      }
+      setShowPackingTemplates(false);
+    } catch (err) {
+      console.error('Failed to load packing template', err);
+      setShowPackingTemplates(false);
     }
-    setShowPackingTemplates(false);
-    showNotification(`Added ${template?.items?.length || 0} items from template`);
   };
 
   return (
@@ -1419,22 +1167,11 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               background: 'var(--card-bg)',
               color: 'var(--text-color)',
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-color)' }}>
-                  {trip ? 'Edit Trip' : 'Create New Trip'}
+              <div style={{ marginBottom: '16px' }}>
+                <h2 style={{ margin: '0 0 16px 0', fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-color)' }}>
+                  {trip ? (name || 'Edit Trip') : 'Create New Trip'}
                 </h2>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button 
-                    type="button"
-                    onClick={toggleDarkMode}
-                    style={{
-                      ...headerSecondaryBtn,
-                      padding: '8px',
-                    }}
-                    title="Toggle Dark Mode"
-                  >
-                    {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-                  </button>
                   <button 
                     type="button"
                     onClick={generateShareableLink}
@@ -1446,54 +1183,81 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   <button 
                     type="button"
                     onClick={exportToPDF}
-                    disabled={isExporting}
+                    disabled={isExporting || !hasDestinations}
+                    title={hasDestinations ? 'Download trip itinerary PDF' : 'Add at least one destination to download PDF'}
                     style={{
                       ...headerSecondaryBtn,
-                      opacity: isExporting ? 0.7 : 1,
-                      cursor: isExporting ? 'not-allowed' : 'pointer',
+                      opacity: isExporting || !hasDestinations ? 0.5 : 1,
+                      cursor: isExporting || !hasDestinations ? 'not-allowed' : 'pointer',
                     }}
                   >
                     {isExporting ? <Loader size={16} className="spin" /> : <Download size={16} />}
                     PDF
                   </button>
-                  <button 
-                    type="button"
-                    onClick={onCancel}
-                    style={headerSecondaryBtn}
-                  >
-                    <X size={16} /> Cancel
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={handleSave}
-                    style={{
-                      background: 'var(--primary-color)',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '8px 16px',
-                      color: 'white',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontWeight: 600,
-                      fontSize: '0.9rem',
-                    }}
-                  >
-                    <Save size={16} /> Save
-                  </button>
+                  {isEditMode ? (
+                    <>
+                      <button 
+                        type="button"
+                        onClick={() => handleLeaveAttempt(handleCancel)}
+                        style={headerSecondaryBtn}
+                      >
+                        <X size={16} /> Cancel
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={handleSave}
+                        style={{
+                          background: 'var(--primary-color)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '8px 16px',
+                          color: 'white',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontWeight: 600,
+                          fontSize: '0.9rem',
+                        }}
+                      >
+                        <Save size={16} /> Save
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button 
+                        type="button"
+                        onClick={() => handleLeaveAttempt(onCancel)}
+                        style={{
+                          ...headerSecondaryBtn,
+                          background: 'var(--primary-color)',
+                          color: 'white',
+                          border: 'none'
+                        }}
+                      >
+                        <CheckCircle size={16} /> Close
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => setIsEditMode(true)}
+                        style={headerSecondaryBtn}
+                      >
+                        <Edit size={16} /> Edit
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
               
-              {/* Autosave indicator */}
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {/* Save status indicator */}
+              <div style={{ fontSize: '0.75rem', color: dirty ? '#f97316' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {isSaving ? (
                   <>
                     <div style={{ width: '12px', height: '12px', border: '2px solid var(--primary-color)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
                     Saving...
                   </>
                 ) : dirty ? (
-                  <>Unsaved changes (auto-saving...)</>
+                  <>Unsaved changes.</>
                 ) : lastSaved ? (
                   <>Saved {new Date(lastSaved).toLocaleTimeString()}</>
                 ) : null}
@@ -1509,7 +1273,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
               background: 'var(--panel-bg)'
             }}>
               <button
-                onClick={() => setShowTimelineView(true)}
+                onClick={() => setShowTimelineView(!showTimelineView)}
                 style={{
                   flex: 1,
                   padding: '8px',
@@ -1519,26 +1283,16 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   color: showTimelineView ? 'white' : ('var(--text-muted)'),
                   cursor: 'pointer',
                   fontWeight: 500,
-                  fontSize: '0.85rem'
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                <MapIcon size={14} style={{ display: 'inline', marginRight: '6px' }} /> Timeline View
-              </button>
-              <button
-                onClick={() => setShowTimelineView(false)}
-                style={{
-                  flex: 1,
-                  padding: '8px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: !showTimelineView ? 'var(--primary-color)' : 'transparent',
-                  color: !showTimelineView ? 'white' : ('var(--text-muted)'),
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                  fontSize: '0.85rem'
-                }}
-              >
-                <List size={14} style={{ display: 'inline', marginRight: '6px' }} /> List View
+                {showTimelineView
+                  ? <><MapIcon size={14} style={{ marginRight: '6px' }} /> Toggle Timeline View</>
+                  : <><List size={14} style={{ marginRight: '6px' }} /> Toggle Timeline View</>
+                }
               </button>
             </div>
 
@@ -1601,852 +1355,92 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             </div>
 
             {/* Content Area */}
-            <div id="trip-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '20px', background: isDarkMode ? '#0f172a' : '#f8fafc' }}>
-              {/* Basic Info Section */}
-              <div style={{ 
-                marginBottom: '24px', 
-                background: 'var(--panel-bg)', 
-                borderRadius: '12px', 
-                padding: '16px',
-                border: `1px solid ${'var(--panel-border)'}`
-              }}>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="Trip Name"
+            <div id="trip-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '20px', background: isDarkMode ? '#0f172a' : '#f8fafc', position: 'relative' }}>
+              {!isEditMode && (
+                <div
+                  onClick={(e) => {
+                    // Allow clicks on links, the edit button itself, and tab switches
+                    const tag = e.target.tagName;
+                    if (tag === 'A' || tag === 'BUTTON') return;
+                    showEditModeNotification();
+                  }}
                   style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: `1px solid ${'var(--panel-border)'}`,
-                    borderRadius: '8px',
-                    fontSize: '1rem',
-                    fontWeight: 500,
-                    marginBottom: '12px',
-                    background: 'var(--input-bg, var(--panel-bg))',
-                    color: 'var(--text-color)'
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 5,
+                    cursor: 'not-allowed',
                   }}
                 />
-                <div style={{ display: 'flex', gap: '12px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '4px', display: 'block' }}>Start Date</label>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={e => setStartDate(e.target.value)}
-                      style={{ 
-                        width: '100%', 
-                        padding: '8px', 
-                        border: `1px solid ${'var(--panel-border)'}`, 
-                        borderRadius: '6px',
-                        background: 'var(--input-bg, var(--panel-bg))',
-                        color: 'var(--text-color)'
-                      }}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '4px', display: 'block' }}>End Date</label>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={e => setEndDate(e.target.value)}
-                      min={startDate}
-                      disabled={!startDate}
-                      style={{ 
-                        width: '100%', 
-                        padding: '8px', 
-                        border: `1px solid ${'var(--panel-border)'}`, 
-                        borderRadius: '6px',
-                        background: 'var(--input-bg, var(--panel-bg))',
-                        color: 'var(--text-color)'
-                      }}
-                    />
-                  </div>
-                </div>
-                <select
-                  value={status}
-                  onChange={e => setStatus(e.target.value)}
-                  style={{ 
-                    width: '100%', 
-                    marginTop: '12px', 
-                    padding: '8px', 
-                    border: `1px solid ${'var(--panel-border)'}`, 
-                    borderRadius: '6px',
-                    background: 'var(--input-bg, var(--panel-bg))',
-                    color: 'var(--text-color)'
-                  }}
-                >
-                  <option value="Upcoming">Upcoming</option>
-                  <option value="Completed">Completed</option>
-                  <option value="Draft">Draft</option>
-                </select>
-              </div>
+              )}
+              <BasicInfoSection
+                name={name} setName={setName}
+                isEditMode={isEditMode}
+                startDate={startDate} handleStartDateChange={handleStartDateChange} today={today}
+                endDate={endDate} handleEndDateChange={handleEndDateChange}
+                status={status} setStatus={setStatus}
+              />
 
-              {/* Timeline View with drag-and-drop */}
               {showTimelineView && locations.length > 0 && (
-                <div style={{ marginBottom: '24px', position: 'relative' }}>
-                  <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Navigation size={18} /> Smart Timeline
-                    <span style={{ fontSize: '0.7rem', fontWeight: 'normal', color: '#64748b', marginLeft: 'auto' }}>
-                      Drag to reorder
-                    </span>
-                  </h3>
-                  <div style={{ position: 'relative', paddingLeft: '30px' }}>
-                    <div style={{
-                      position: 'absolute',
-                      left: '15px',
-                      top: '20px',
-                      bottom: '20px',
-                      width: '2px',
-                      background: 'var(--primary-color)',
-                      opacity: 0.3
-                    }} />
-                    
-                    {locations.map((loc, idx) => (
-                      <div 
-                        key={idx} 
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, idx)}
-                        onDragOver={handleDragOver}
-                        onDrop={(e) => handleDrop(e, idx)}
-                        style={{ 
-                          marginBottom: idx < locations.length - 1 ? '24px' : '0', 
-                          position: 'relative',
-                          cursor: 'grab'
-                        }}
-                      >
-                        <div style={{
-                          position: 'absolute',
-                          left: '-22px',
-                          top: '8px',
-                          width: '12px',
-                          height: '12px',
-                          borderRadius: '50%',
-                          background: 'var(--primary-color)',
-                          border: `2px solid ${'var(--panel-bg)'}`,
-                          zIndex: 1
-                        }} />
-                        
-                        <div style={{
-                          background: 'var(--panel-bg)',
-                          borderRadius: '12px',
-                          padding: '16px',
-                          border: `1px solid ${'var(--panel-border)'}`,
-                          transition: 'transform 0.2s',
-                          ...(hoveredMarker === idx ? { transform: 'scale(1.02)', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' } : {})
-                        }}
-                        onMouseEnter={() => setHoveredMarker(idx)}
-                        onMouseLeave={() => setHoveredMarker(null)}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                              <div style={{
-                                width: '32px',
-                                height: '32px',
-                                background: weatherData[loc.name]?.gradient || 'var(--primary-color)',
-                                borderRadius: '8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'white',
-                                fontWeight: 'bold'
-                              }}>
-                                {idx + 1}
-                              </div>
-                              <div>
-                                <div style={{ fontWeight: 600 }}>{getPlaceSummary(loc)}</div>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{loc.name}</div>
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <GripVertical size={16} style={{ color: '#64748b', cursor: 'grab' }} />
-                            </div>
-                          </div>
-                          
-                          {/* Weather widget with dynamic gradient */}
-                          {weatherData[loc.name] && (
-                            <div style={{
-                              marginTop: '12px',
-                              padding: '8px 12px',
-                              background: weatherData[loc.name].gradient,
-                              borderRadius: '8px',
-                              color: 'white',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: '8px'
-                            }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                {React.createElement(weatherData[loc.name].icon, { size: 16 })}
-                                <span>{weatherData[loc.name].temp}°C</span>
-                                <span style={{ fontSize: '0.75rem', opacity: 0.9 }}>{weatherData[loc.name].condition}</span>
-                                {weatherData[loc.name].visibility && weatherData[loc.name].visibility !== 'N/A' && (
-                                  <span style={{ fontSize: '0.7rem', opacity: 0.8, display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                    <Eye size={10} /> {weatherData[loc.name].visibility}km
-                                  </span>
-                                )}
-                              </div>
-                              {weatherData[loc.name].warning && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.7rem', background: 'rgba(0,0,0,0.2)', padding: '4px 8px', borderRadius: '20px' }}>
-                                  {React.createElement(weatherData[loc.name].warning.icon, { size: 12 })}
-                                  <span>{weatherData[loc.name].warning.message}</span>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          
-                          {/* Stay Duration Input */}
-                          <div style={{
-                            marginTop: '12px',
-                            paddingTop: '12px',
-                            borderTop: `1px dashed ${'var(--panel-border)'}`,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px'
-                          }}>
-                            <Clock size={14} style={{ color: '#64748b' }} />
-                            <input
-                              type="text"
-                              placeholder="Stay duration (e.g., 2 hours)"
-                              value={stayDurations[idx] || ''}
-                              onChange={(e) => {
-                                const newDurations = { ...stayDurations };
-                                newDurations[idx] = e.target.value;
-                                setStayDurations(newDurations);
-                              }}
-                              style={{
-                                padding: '4px 8px',
-                                fontSize: '0.7rem',
-                                borderRadius: '6px',
-                                border: `1px solid ${'var(--panel-border)'}`,
-                                background: 'var(--input-bg, var(--panel-bg))',
-                                color: 'var(--text-color)',
-                                width: '100px'
-                              }}
-                            />
-                            <span style={{ fontSize: '0.7rem', color: '#64748b' }}>at {getPlaceSummary(loc)}</span>
-                          </div>
-                          
-                          {idx < locations.length - 1 && travelTimes[`${idx}-${idx+1}`] && (
-                            <div style={{
-                              marginTop: '12px',
-                              paddingTop: '12px',
-                              borderTop: `1px dashed ${'var(--panel-border)'}`,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              fontSize: '0.75rem',
-                              color: 'var(--primary-color)'
-                            }}>
-                              <Car size={14} />
-                              <span>{travelTimes[`${idx}-${idx+1}`].duration} • {formatDistance(travelTimes[`${idx}-${idx+1}`].km)}</span>
-                              <span>→ {getPlaceSummary(locations[idx + 1])}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <TimelineView
+                  locations={locations} setLocations={setLocations}
+                  isEditMode={isEditMode}
+                  handleDragStart={handleDragStart} handleDragOver={handleDragOver} handleDrop={handleDrop}
+                  hoveredMarker={hoveredMarker} setHoveredMarker={setHoveredMarker}
+                  weatherData={weatherData}
+                  handleHotelSearchForDestination={typeof handleHotelSearchForDestination !== 'undefined' ? handleHotelSearchForDestination : undefined}
+                  activeHotelSearchIndex={activeHotelSearchIndex}
+                  isDarkMode={isDarkMode}
+                  startDate={startDate} endDate={endDate}
+                  travelTimes={travelTimes} distanceData={distanceData} formatDistance={formatDistance}
+                  renderHotelSearchDrawer={typeof renderHotelSearchDrawer !== 'undefined' ? renderHotelSearchDrawer : undefined}
+                />
               )}
 
-              {/* Locations Tab */}
               {activeTab === 'locations' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {/* Search */}
-                  <div style={{ position: 'relative' }}>
-                    <div style={{ position: 'relative' }}>
-                      <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none', zIndex: 1 }} />
-                      <input
-                        style={{ 
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '12px',
-                          paddingLeft: '40px',
-                          paddingRight: searchLoading ? '40px' : '12px',
-                          border: `1px solid ${'var(--panel-border)'}`,
-                          borderRadius: '8px',
-                          background: 'var(--panel-bg)',
-                          color: 'var(--text-color)'
-                        }}
-                        value={searchQuery}
-                        onChange={e => setSearchQuery(e.target.value)}
-                        placeholder="Search for cities, landmarks, or addresses..."
-                      />
-                      {searchLoading && (
-                        <div style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}>
-                          <div style={{ width: '16px', height: '16px', border: '2px solid #10B981', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-                        </div>
-                      )}
-                    </div>
-                    <p style={{ margin: '6px 0 0', fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                      Search uses OpenStreetMap (Nominatim). Trip card photos come from Foursquare and are fetched when you save.
-                    </p>
-                    {searchResults.length > 0 && (
-                      <div style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        right: 0,
-                        background: 'var(--panel-bg)',
-                        border: `1px solid ${'var(--panel-border)'}`,
-                        borderRadius: '8px',
-                        marginTop: '4px',
-                        maxHeight: '300px',
-                        overflowY: 'auto',
-                        zIndex: 100,
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-                      }}>
-                        {searchResults.map((result, idx) => (
-                          <div
-                            key={idx}
-                            onClick={() => addLocation(result)}
-                            style={{
-                              padding: '12px',
-                              borderBottom: `1px solid ${'var(--panel-border)'}`,
-                              cursor: 'pointer',
-                              transition: 'background 0.15s',
-                              color: 'var(--text-color)'
-                            }}
-                            onMouseEnter={e => e.currentTarget.style.background = isDarkMode ? '#334155' : '#D1FAE5'}
-                            onMouseLeave={e => e.currentTarget.style.background = 'var(--panel-bg)'}
-                          >
-                            <div style={{ fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{result.display_name}</div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick category filters */}
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {[
-                      { icon: CoffeeIcon, label: 'Cafes', category: 'cafe' },
-                      { icon: UtensilsCrossed, label: 'Restaurants', category: 'restaurant' },
-                      { icon: Camera, label: 'Attractions', category: 'attraction' },
-                      { icon: Hotel, label: 'Hotels', category: 'hotel' }
-                    ].map(filter => (
-                      <button
-                        key={filter.label}
-                        onClick={() => {
-                          setExploreCategory(filter.category);
-                          setActiveTab('locations');
-                        }}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '20px',
-                          border: `1px solid ${exploreCategory === filter.category ? 'var(--primary-color)' : ('var(--panel-border)')}`,
-                          background: exploreCategory === filter.category ? 'var(--primary-color)' : 'transparent',
-                          color: exploreCategory === filter.category ? 'white' : ('var(--text-muted)'),
-                          cursor: 'pointer',
-                          fontSize: '0.75rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <filter.icon size={12} />
-                        {filter.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Locations List with drag handles */}
-                  <div>
-                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px', color: 'var(--text-color)' }}>
-                      <MapPin size={14} style={{ display: 'inline', marginRight: '6px' }} /> Destinations ({locations.length})
-                    </h3>
-                    {locations.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                        <MapPin size={48} strokeWidth={1} />
-                        <p style={{ marginTop: '12px' }}>No destinations added yet.<br />Search above or click on map pins to add places.</p>
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {locations.map((loc, idx) => (
-                          <div
-                            key={idx}
-                            draggable
-                            onDragStart={(e) => handleDragStart(e, idx)}
-                            onDragOver={handleDragOver}
-                            onDrop={(e) => handleDrop(e, idx)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '12px',
-                              background: 'var(--panel-bg)',
-                              borderRadius: '8px',
-                              border: `1px solid ${'var(--panel-border)'}`,
-                              cursor: 'grab'
-                            }}
-                            onMouseEnter={() => setHoveredMarker(idx)}
-                            onMouseLeave={() => setHoveredMarker(null)}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
-                              <GripVertical size={16} style={{ color: '#64748b' }} />
-                              <div style={{
-                                width: '28px',
-                                height: '28px',
-                                background: weatherData[loc.name]?.gradient || 'var(--primary-color)',
-                                borderRadius: '50%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'white',
-                                fontWeight: 600,
-                                fontSize: '0.8rem'
-                              }}>
-                                {idx + 1}
-                              </div>
-                              <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 500, fontSize: '0.9rem', color: 'var(--text-color)' }}>{getPlaceSummary(loc)}</div>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{loc.name}</div>
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                              <button
-                                onClick={() => openDetailModal(loc)}
-                                style={{ background: 'none', border: 'none', color: 'var(--primary-color)', cursor: 'pointer', padding: '4px' }}
-                              >
-                                <Info size={16} />
-                              </button>
-                              <button
-                                onClick={() => addLocationToFavorites(loc)}
-                                style={{ background: 'none', border: 'none', color: favorites.some(f => f.name === loc.name) ? '#fbbf24' : '#94a3b8', cursor: 'pointer', padding: '4px' }}
-                              >
-                                <Heart size={16} fill={favorites.some(f => f.name === loc.name) ? '#fbbf24' : 'none'} />
-                              </button>
-                              <button
-                                onClick={() => removeLocation(idx)}
-                                style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Distance Card with realistic times */}
-                  {locations.length > 1 && (
-                    <div style={{
-                      background: 'var(--panel-bg)',
-                      borderRadius: '12px',
-                      padding: '16px',
-                      border: `1px solid ${'var(--panel-border)'}`,
-                      color: 'var(--text-color)',
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-                        <Navigation size={20} color="var(--primary-color)" />
-                        <h3 style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-color)' }}>Route Distance & Travel Times</h3>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
-                        {locations.map((loc, i) => i < locations.length - 1 && (
-                          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', flexWrap: 'wrap', color: 'var(--text-color)' }}>
-                            <span>{getPlaceSummary(loc)}</span>
-                            <span style={{ color: 'var(--text-muted)' }}>→</span>
-                            <span>{getPlaceSummary(locations[i + 1])}</span>
-                            <span style={{ marginLeft: 'auto', fontWeight: 600, color: 'var(--primary-color)' }}>
-                              {distanceData[`${i}-${i+1}`] ? formatDistance(distanceData[`${i}-${i+1}`].km) : '--'}
-                            </span>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                              {distanceData[`${i}-${i+1}`]?.estimatedDrivingTime || '--'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={recalculateAllDistances}
-                        style={{
-                          width: '100%',
-                          padding: '10px',
-                          background: 'var(--bg-color)',
-                          border: `1px solid ${'var(--panel-border)'}`,
-                          borderRadius: '8px',
-                          color: 'var(--text-color)',
-                          cursor: calculatingDistance ? 'not-allowed' : 'pointer',
-                          fontWeight: 600,
-                          fontSize: '0.85rem',
-                          opacity: calculatingDistance ? 0.65 : 1,
-                        }}
-                        disabled={calculatingDistance}
-                      >
-                        {calculatingDistance ? 'Calculating...' : 'Calculate Distances & Routes'}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <LocationsTab
+                  locations={locations} setLocations={setLocations}
+                  isEditMode={isEditMode}
+                  startDate={startDate} endDate={endDate} isDarkMode={isDarkMode}
+                  searchQuery={searchQuery} setSearchQuery={setSearchQuery} searchLoading={searchLoading}
+                  searchResults={searchResults} addLocation={typeof addLocation !== 'undefined' ? addLocation : undefined}
+                  exploreCategory={exploreCategory} setExploreCategory={setExploreCategory} setActiveTab={setActiveTab}
+                  handleDragStart={handleDragStart} handleDragOver={handleDragOver} handleDrop={handleDrop}
+                  hoveredMarker={hoveredMarker} setHoveredMarker={setHoveredMarker}
+                  weatherData={weatherData} handleHotelSearchForDestination={typeof handleHotelSearchForDestination !== 'undefined' ? handleHotelSearchForDestination : undefined}
+                  activeHotelSearchIndex={activeHotelSearchIndex}
+                  openDetailModal={openDetailModal} addLocationToFavorites={typeof addLocationToFavorites !== 'undefined' ? addLocationToFavorites : undefined}
+                  favorites={favorites} removeLocation={typeof removeLocation !== 'undefined' ? removeLocation : undefined}
+                  renderHotelSearchDrawer={typeof renderHotelSearchDrawer !== 'undefined' ? renderHotelSearchDrawer : undefined}
+                  distanceData={distanceData} travelTimes={travelTimes} formatDistance={formatDistance}
+                  recalculateAllDistances={recalculateAllDistances} calculatingDistance={calculatingDistance}
+                  accommodations={accommodations} removeHotel={typeof removeHotel !== 'undefined' ? removeHotel : undefined}
+                />
               )}
 
-              {/* Itinerary Tab */}
               {activeTab === 'itinerary' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {itinerary.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-                      <Calendar size={48} strokeWidth={1} />
-                      <p style={{ marginTop: '12px' }}>Set start and end dates to create your itinerary.</p>
-                    </div>
-                  ) : (
-                    itinerary.map((day, idx) => (
-                      <details key={idx} open={idx === 0} style={{
-                        background: 'var(--panel-bg)',
-                        borderRadius: '12px',
-                        border: `1px solid ${'var(--panel-border)'}`,
-                        overflow: 'hidden'
-                      }}>
-                        <summary style={{
-                          padding: '16px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          background: 'var(--input-bg, var(--panel-bg))',
-                          borderBottom: `1px solid ${'var(--panel-border)'}`,
-                          color: 'var(--text-color)'
-                        }}>
-                          Day {day.day} - {new Date(day.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-                        </summary>
-                        <div style={{ padding: '16px' }}>
-                          <textarea
-                            placeholder="Write your plan for the day..."
-                            value={day.description}
-                            onChange={(e) => {
-                              const newItin = [...itinerary];
-                              newItin[idx].description = e.target.value;
-                              setItinerary(newItin);
-                            }}
-                            style={{
-                              width: '100%',
-                              padding: '12px',
-                              border: `1px solid ${'var(--panel-border)'}`,
-                              borderRadius: '8px',
-                              marginBottom: '16px',
-                              minHeight: '80px',
-                              resize: 'vertical',
-                              background: 'var(--input-bg, var(--panel-bg))',
-                              color: 'var(--text-color)'
-                            }}
-                          />
-                          
-                          <div style={{ marginBottom: '12px' }}>
-                            <div style={{ fontWeight: 500, marginBottom: '8px', fontSize: '0.85rem', color: 'var(--text-color)' }}>Places to visit:</div>
-                            {day.places?.map((place, pIdx) => (
-                              <div key={pIdx} style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '8px',
-                                background: 'var(--input-bg, var(--panel-bg))',
-                                borderRadius: '6px',
-                                marginBottom: '6px',
-                                border: `1px solid ${'var(--panel-border)'}`
-                              }}>
-                                <span style={{ fontSize: '0.85rem', color: 'var(--text-color)' }}>{getPlaceSummary(place)}</span>
-                                <button
-                                  onClick={() => {
-                                    const newItin = [...itinerary];
-                                    newItin[idx].places.splice(pIdx, 1);
-                                    setItinerary(newItin);
-                                  }}
-                                  style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}
-                                >
-                                  <X size={14} />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-
-                          <div style={{ position: 'relative' }}>
-                            <input
-                              placeholder="Add a place to visit..."
-                              value={itinSearchQuery[idx] || ''}
-                              onChange={e => updateItinSearch(idx, e.target.value)}
-                              style={{
-                                width: '100%',
-                                padding: '10px',
-                                border: `1px solid ${'var(--panel-border)'}`,
-                                borderRadius: '8px',
-                                fontSize: '0.85rem',
-                                background: 'var(--input-bg, var(--panel-bg))',
-                                color: 'var(--text-color)'
-                              }}
-                            />
-                            {itinSearchResults[idx]?.length > 0 && (
-                              <div style={{
-                                position: 'absolute',
-                                top: '100%',
-                                left: 0,
-                                right: 0,
-                                background: 'var(--panel-bg)',
-                                border: `1px solid ${'var(--panel-border)'}`,
-                                borderRadius: '8px',
-                                marginTop: '4px',
-                                maxHeight: '200px',
-                                overflowY: 'auto',
-                                zIndex: 10
-                              }}>
-                                {itinSearchResults[idx].map((result, rIdx) => (
-                                  <div
-                                    key={rIdx}
-                                    onClick={() => addItinPlace(idx, result)}
-                                    style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: `1px solid ${'var(--panel-border)'}` }}
-                                  >
-                                    <div style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-color)' }}>{result.display_name.split(',')[0]}</div>
-                                    <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{result.display_name}</div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </details>
-                    ))
-                  )}
-                </div>
+                <ItineraryTab
+                  itinerary={itinerary} setItinerary={setItinerary}
+                  isEditMode={isEditMode} isDarkMode={isDarkMode}
+                  getItineraryPlacesForDay={getItineraryPlacesForDay}
+                />
               )}
 
-              {/* Packing Tab */}
               {activeTab === 'packing' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <button
-                    onClick={() => setShowPackingTemplates(!showPackingTemplates)}
-                    style={{
-                      padding: '12px',
-                      background: '#D1FAE5',
-                      border: '1px solid #10B981',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      fontSize: '0.9rem',
-                      color: 'var(--primary-color)'
-                    }}
-                  >
-                    <Plus size={18} /> Use Template
-                  </button>
-
-                  {showPackingTemplates && (
-                    <div style={{ display: 'grid', gap: '8px' }}>
-                      {packingTemplates.map(template => (
-                        <button
-                          key={template.id}
-                          onClick={() => applyPackingTemplate(template.id)}
-                          style={{
-                            padding: '12px',
-                            background: 'var(--panel-bg)',
-                            border: `1px solid ${'var(--panel-border)'}`,
-                            borderRadius: '8px',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            color: 'var(--text-color)'
-                          }}
-                        >
-                          <div style={{ fontWeight: 600 }}>{template.name}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{template.itemCount} items</div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {checklist.length > 0 && (
-                    <div style={{ marginBottom: '20px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.8rem', color: 'var(--text-color)' }}>
-                        <span>Packing Progress</span>
-                        <span style={{ color: 'var(--primary-color)', fontWeight: 600 }}>{Math.round(getChecklistProgress())}%</span>
-                      </div>
-                      <div style={{ background: '#e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
-                        <div style={{
-                          width: `${getChecklistProgress()}%`,
-                          height: '6px',
-                          background: 'var(--primary-color)',
-                          transition: 'width 0.3s'
-                        }} />
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {checklist.map((item, idx) => (
-                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <input
-                          type="checkbox"
-                          checked={item.checked}
-                          onChange={() => {
-                            const newCheck = [...checklist];
-                            newCheck[idx].checked = !newCheck[idx].checked;
-                            setChecklist(newCheck);
-                          }}
-                          style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary-color)' }}
-                        />
-                        <input
-                          type="text"
-                          value={item.name}
-                          onChange={e => {
-                            const newCheck = [...checklist];
-                            newCheck[idx].name = e.target.value;
-                            setChecklist(newCheck);
-                          }}
-                          style={{
-                            flex: 1,
-                            padding: '8px',
-                            border: `1px solid ${'var(--panel-border)'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.85rem',
-                            background: 'var(--input-bg, var(--panel-bg))',
-                            color: 'var(--text-color)'
-                          }}
-                          placeholder="Item..."
-                        />
-                        <button
-                          onClick={() => {
-                            const newCheck = [...checklist];
-                            newCheck.splice(idx, 1);
-                            setChecklist(newCheck);
-                          }}
-                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={() => setChecklist([...checklist, { name: '', checked: false }])}
-                    style={{
-                      padding: '10px',
-                      background: '#D1FAE5',
-                      border: '1px dashed #10B981',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      color: 'var(--primary-color)'
-                    }}
-                  >
-                    <Plus size={16} /> Add Item
-                  </button>
-                </div>
+                <PackingTab
+                  checklist={checklist} setChecklist={setChecklist}
+                  isEditMode={isEditMode}
+                  showPackingTemplates={showPackingTemplates} setShowPackingTemplates={setShowPackingTemplates}
+                  packingTemplates={packingTemplates} applyPackingTemplate={applyPackingTemplate}
+                  getChecklistProgress={typeof getChecklistProgress !== 'undefined' ? getChecklistProgress : () => 0}
+                />
               )}
 
-              {/* Hotels Tab */}
-              {activeTab === 'hotels' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <button
-                    onClick={handleHotelSearch}
-                    disabled={searchingHotels || locations.length === 0}
-                    style={{
-                      padding: '12px',
-                      background: 'var(--primary-color)',
-                      border: 'none',
-                      borderRadius: '8px',
-                      color: 'white',
-                      cursor: locations.length === 0 ? 'not-allowed' : 'pointer',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px'
-                    }}
-                  >
-                    <Hotel size={18} />
-                    {searchingHotels ? 'Searching...' : 'Find Nearby Hotels'}
-                  </button>
-
-                  {hotelResults.length > 0 && (
-                    <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
-                      {hotelResults.map((hotel, idx) => (
-                        <div key={idx} style={{
-                          padding: '12px',
-                          borderBottom: `1px solid ${'var(--panel-border)'}`,
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}>
-                          <div>
-                            <div style={{ fontWeight: 500, color: 'var(--text-color)' }}>{hotel.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{hotel.address}</div>
-                          </div>
-                          <button
-                            onClick={() => addHotel(hotel)}
-                            style={{
-                              padding: '6px 12px',
-                              background: 'var(--primary-color)',
-                              border: 'none',
-                              borderRadius: '6px',
-                              color: 'white',
-                              cursor: 'pointer',
-                              fontSize: '0.75rem'
-                            }}
-                          >
-                            Add
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div>
-                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px', color: 'var(--text-color)' }}><Hotel size={14} style={{ display: 'inline', marginRight: '6px' }} /> Your Accommodations</h3>
-                    {accommodations.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
-                        <Hotel size={48} strokeWidth={1} />
-                        <p style={{ marginTop: '12px' }}>No accommodations added yet.</p>
-                      </div>
-                    ) : (
-                      accommodations.map((hotel, idx) => (
-                        <div key={idx} style={{
-                          padding: '12px',
-                          background: '#D1FAE5',
-                          borderRadius: '8px',
-                          marginBottom: '8px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}>
-                          <div>
-                            <div style={{ fontWeight: 500 }}>{hotel.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--primary-color)' }}>{hotel.address}</div>
-                          </div>
-                          <button
-                            onClick={() => removeHotel(idx)}
-                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Notes Tab */}
               {activeTab === 'notes' && (
-                <textarea
-                  value={notes}
-                  onChange={e => setNotes(e.target.value)}
-                  placeholder="Write your travel notes, ideas, things to remember..."
-                  style={{
-                    width: '100%',
-                    minHeight: '300px',
-                    padding: '16px',
-                    border: `1px solid ${'var(--panel-border)'}`,
-                    borderRadius: '12px',
-                    resize: 'vertical',
-                    fontSize: '0.9rem',
-                    lineHeight: '1.6',
-                    background: 'var(--panel-bg)',
-                    color: 'var(--text-color)'
-                  }}
+                <NotesTab
+                  notes={notes} setNotes={setNotes} isEditMode={isEditMode}
                 />
               )}
             </div>
@@ -2571,22 +1565,25 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
             {...(mapType === 'terrain' ? { maxNativeZoom: 17 } : {})}
           />
           <RecenterMap location={mapCenter} />
+          <FitRouteBounds showRoute={showRouteOnMap} routeGeometries={routeGeometries} locations={locations} />
           
           {/* Route Polylines with directional arrows (simulated via dashes) */}
-          {showRouteOnMap && Object.entries(routeGeometries).map(([key, geometry]) => (
-            geometry && geometry.length > 0 && (
+          {showRouteOnMap && Object.entries(routeGeometries).map(([key, geometry]) => {
+            const legIndex = parseInt(key.split('-')[1], 10) || 0;
+            const routeColor = getRouteLegColor(legIndex);
+            return geometry && geometry.length > 0 && (
               <React.Fragment key={key}>
                 <Polyline 
                   positions={geometry} 
-                  pathOptions={{ color: 'var(--primary-color)', weight: 4, opacity: 0.8, lineCap: 'round', lineJoin: 'round' }}
+                  pathOptions={{ color: routeColor, weight: 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }}
                 />
                 <Polyline 
                   positions={geometry} 
-                  pathOptions={{ color: 'var(--primary-color)', weight: 8, opacity: 0.3, dashArray: '10, 15' }}
+                  pathOptions={{ color: routeColor, weight: 8, opacity: 0.35, dashArray: '10, 15' }}
                 />
               </React.Fragment>
-            )
-          ))}
+            );
+          })}
           
           {/* Base Locations - with hover animation and tooltips */}
           {locations.filter(isValidLocation).map((loc, i) => {
@@ -2604,7 +1601,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 icon={icon}
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(loc)}
-                onAddToDestinations={() => {
+                onAddToDestinations={isEditMode ? () => {
                   const exists = locations.some(l => 
                     Math.abs(l.lat - loc.lat) < 0.0001 && Math.abs(l.lon - loc.lon) < 0.0001
                   );
@@ -2614,7 +1611,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   } else {
                     showNotification(`"${getPlaceSummary(loc)}" is already in your destinations`, 'warning');
                   }
-                }}
+                } : () => showEditModeNotification()}
                 onSaveToFavorites={() => {
                   if (!favorites.find(f => f.name === loc.name)) {
                     setFavorites([...favorites, {
@@ -2630,63 +1627,13 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   }
                 }}
                 isFavorite={isFavorite}
-              >
-                <Popup>
-                  <div style={{ padding: '8px' }}>
-                    <strong>{getPlaceSummary(loc)}</strong>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>{loc.name}</div>
-                    {weather && (
-                      <div style={{ 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        gap: '4px', 
-                        marginTop: '8px', 
-                        fontSize: '0.7rem',
-                        background: weather.gradient,
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        color: 'white',
-                        flexWrap: 'wrap'
-                      }}>
-                        {React.createElement(weather.icon, { size: 12 })}
-                        <span>{weather.temp}°C • {weather.condition}</span>
-                        {weather.visibility && weather.visibility !== 'N/A' && (
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                            <Eye size={10} /> {weather.visibility}km
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {stayDuration && (
-                      <div style={{ fontSize: '0.7rem', color: 'var(--primary-color)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <Clock size={12} /> Stay: {stayDuration}
-                      </div>
-                    )}
-                    <button
-                      onClick={() => openDetailModal(loc)}
-                      style={{
-                        marginTop: '8px',
-                        padding: '4px 8px',
-                        background: 'var(--primary-color)',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        fontSize: '0.7rem',
-                        width: '100%'
-                      }}
-                    >
-                      View Details
-                    </button>
-                  </div>
-                </Popup>
-              </CustomMarkerWithTooltip>
+              />
             );
           })}
           
           {/* Hotels with tooltips */}
           {accommodations.filter(isValidLocation).map((acc, i) => {
-            const icon = createCustomIcon('#ef4444', null, 'hotel');
+            const icon = createCustomIcon('#ef4444', null, 'hotel', true);
             if (!icon) return null;
             const isFavorite = favorites.some(f => f.name === acc.name);
             const tooltipContent = buildTooltipContent(acc, 'hotel', null, null, isFavorite);
@@ -2698,7 +1645,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 icon={icon}
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(acc)}
-                onAddToDestinations={() => addLocationFromMarker(acc)}
+                onAddToDestinations={isEditMode ? () => addLocationFromMarker(acc) : () => showEditModeNotification()}
                 onSaveToFavorites={() => {
                   if (!favorites.find(f => f.name === acc.name)) {
                     setFavorites([...favorites, {
@@ -2712,34 +1659,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   }
                 }}
                 isFavorite={isFavorite}
-              >
-                <Popup>
-                  <strong>{acc.name}</strong><br/>
-                  <Hotel size={12} style={{ display: 'inline', marginRight: '4px' }} /> Hotel
-                  <button
-                    onClick={() => addLocationFromMarker(acc)}
-                    style={{
-                      marginTop: '8px',
-                      padding: '4px 8px',
-                      background: 'var(--primary-color)',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      fontSize: '0.7rem',
-                      display: 'block',
-                      width: '100%'
-                    }}
-                  >
-                    Add to Destinations
-                  </button>
-                </Popup>
-              </CustomMarkerWithTooltip>
+              />
             );
           })}
           
           {/* Restaurants with tooltips - color coded */}
-          {restaurants.filter(r => r.lat && r.lon).map((restaurant, i) => {
+          {showExplorePlaces && restaurants.filter(r => r.lat && r.lon).map((restaurant, i) => {
             const icon = createCustomIcon('#3b82f6', null, 'restaurant');
             if (!icon) return null;
             const isFavorite = favorites.some(f => f.name === restaurant.name);
@@ -2752,7 +1677,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 icon={icon}
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(restaurant)}
-                onAddToDestinations={() => addLocationFromMarker(restaurant)}
+                onAddToDestinations={isEditMode ? () => addLocationFromMarker(restaurant) : () => showEditModeNotification()}
                 onSaveToFavorites={() => {
                   if (!favorites.find(f => f.name === restaurant.name)) {
                     setFavorites([...favorites, {
@@ -2766,34 +1691,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   }
                 }}
                 isFavorite={isFavorite}
-              >
-                <Popup>
-                  <strong>{restaurant.name}</strong><br/>
-                  <UtensilsCrossed size={12} style={{ display: 'inline', marginRight: '4px' }} /> Restaurant
-                  <button
-                    onClick={() => addLocationFromMarker(restaurant)}
-                    style={{
-                      marginTop: '8px',
-                      padding: '4px 8px',
-                      background: 'var(--primary-color)',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      fontSize: '0.7rem',
-                      display: 'block',
-                      width: '100%'
-                    }}
-                  >
-                    Add to Destinations
-                  </button>
-                </Popup>
-              </CustomMarkerWithTooltip>
+              />
             );
           })}
           
           {/* Attractions with tooltips - color coded */}
-          {attractions.filter(a => a.lat && a.lon).map((attraction, i) => {
+          {showExplorePlaces && attractions.filter(a => a.lat && a.lon).map((attraction, i) => {
             const icon = createCustomIcon('#a855f7', null, 'museum');
             if (!icon) return null;
             const isFavorite = favorites.some(f => f.name === attraction.name);
@@ -2806,7 +1709,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 icon={icon}
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(attraction)}
-                onAddToDestinations={() => addLocationFromMarker(attraction)}
+                onAddToDestinations={isEditMode ? () => addLocationFromMarker(attraction) : () => showEditModeNotification()}
                 onSaveToFavorites={() => {
                   if (!favorites.find(f => f.name === attraction.name)) {
                     setFavorites([...favorites, {
@@ -2820,29 +1723,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   }
                 }}
                 isFavorite={isFavorite}
-              >
-                <Popup>
-                  <strong>{attraction.name}</strong><br/>
-                  <Landmark size={12} style={{ display: 'inline', marginRight: '4px' }} /> Attraction
-                  <button
-                    onClick={() => addLocationFromMarker(attraction)}
-                    style={{
-                      marginTop: '8px',
-                      padding: '4px 8px',
-                      background: 'var(--primary-color)',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      fontSize: '0.7rem',
-                      display: 'block',
-                      width: '100%'
-                    }}
-                  >
-                    Add to Destinations
-                  </button>
-                </Popup>
-              </CustomMarkerWithTooltip>
+              />
             );
           })}
           
@@ -2860,7 +1741,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                 icon={icon}
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(place)}
-                onAddToDestinations={() => addLocationFromMarker(place)}
+                onAddToDestinations={isEditMode ? () => addLocationFromMarker(place) : () => showEditModeNotification()}
                 onSaveToFavorites={() => {
                   if (!favorites.find(f => f.name === place.name)) {
                     setFavorites([...favorites, {
@@ -2874,35 +1755,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
                   }
                 }}
                 isFavorite={isFavorite}
-              >
-                <Popup>
-                  <strong>{place.name}</strong><br/>
-                  {place.markerCategory === 'restaurant' && <UtensilsCrossed size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {place.markerCategory === 'cafe' && <CoffeeIcon size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {place.markerCategory === 'museum' && <Landmark size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {place.markerCategory === 'park' && <TreePine size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {place.markerCategory === 'hotel' && <Hotel size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {!place.markerCategory && <MapPin size={12} style={{ display: 'inline', marginRight: '4px' }} />}
-                  {place.category || 'Place'}
-                  <button
-                    onClick={() => addLocationFromMarker(place)}
-                    style={{
-                      marginTop: '8px',
-                      padding: '4px 8px',
-                      background: 'var(--primary-color)',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      fontSize: '0.7rem',
-                      display: 'block',
-                      width: '100%'
-                    }}
-                  >
-                    Add to Destinations
-                  </button>
-                </Popup>
-              </CustomMarkerWithTooltip>
+              />
             );
           })}
         </MapContainer>
@@ -2954,7 +1807,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         </div>
 
         {/* Explore Nearby Panel */}
-        {showExplorePlaces && locations.length > 0 && (
+        {showExplorePlaces && (locations.length > 0 || userLocation || initialLocation) && (
           <div style={{
             position: 'absolute',
             bottom: '20px',
@@ -3169,7 +2022,7 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         )}
 
         {/* Reopen Explore Nearby when panel was closed */}
-        {!showExplorePlaces && locations.length > 0 && (
+        {!showExplorePlaces && (locations.length > 0 || userLocation || initialLocation) && (
           <button
             type="button"
             onClick={() => setShowExplorePlaces(true)}
@@ -3342,6 +2195,84 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         </div>
       )}
 
+      {/* Unsaved changes confirmation modal */}
+      {showUnsavedLeaveModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 10000,
+        }}>
+          <div style={{
+            background: 'var(--card-bg)',
+            borderRadius: '16px',
+            padding: '24px',
+            maxWidth: '420px',
+            width: '90%',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+            border: '1px solid var(--panel-border)',
+          }}>
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <div style={{
+                width: '48px',
+                height: '48px',
+                margin: '0 auto 16px',
+                borderRadius: '50%',
+                background: 'rgba(245, 158, 11, 0.1)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+                <AlertCircle size={24} color="#f59e0b" />
+              </div>
+              <h3 style={{ margin: '0 0 8px', color: 'var(--text-color)' }}>Unsaved Changes</h3>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.95rem' }}>
+                You have unsaved progress. If you leave now, your changes will be lost.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <button
+                onClick={cancelLeave}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--panel-border)',
+                  background: 'var(--card-bg)',
+                  color: 'var(--text-color)',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Stay
+              </button>
+              <button
+                onClick={confirmLeave}
+                style={{
+                  padding: '10px 20px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#f59e0b',
+                  color: 'white',
+                  cursor: 'pointer',
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Detail Modal */}
       {detailModal && (
         <div style={{
@@ -3482,10 +2413,12 @@ const TripForm = ({ trip, onSave, onCancel, initialLocation, explorePlaces, sele
         }
         .custom-tooltip {
           z-index: 1000;
+          pointer-events: auto;
         }
         .custom-tooltip .leaflet-tooltip-content {
           margin: 0;
           padding: 0;
+          pointer-events: auto;
         }
       `}</style>
     </div>

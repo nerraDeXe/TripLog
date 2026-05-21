@@ -16,6 +16,7 @@ const TripSchema = new mongoose.Schema({
     lon: Number,
     photo: String,
     fsq_id: String,
+    date: Date,
   }],
   startDate: {
     type: Date,
@@ -26,7 +27,10 @@ const TripSchema = new mongoose.Schema({
   accommodations: [{
     name: String,
     address: String,
-    fsq_id: String
+    fsq_id: String,
+    lat: Number,
+    lon: Number,
+    destination: String
   }],
   notes: {
     type: String,
