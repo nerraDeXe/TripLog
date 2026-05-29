@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, useMap, Polyline, Tooltip } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { 
@@ -41,6 +42,7 @@ import { NotesTab } from './trip-form/tabs/NotesTab';
 
 
 const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, explorePlaces, selectedNearbyPlace, setSelectedNearbyPlace, readOnly = false }) => {
+  const navigate = useNavigate();
   const { formatDistance, isDarkMode, toggleDarkMode } = useSettings();
   
   const [isEditMode, setIsEditMode] = useState(!readOnly);
@@ -1229,6 +1231,16 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                   >
                     <Share2 size={16} /> Share
                   </button>
+                  {trip && trip._id && (
+                    <button 
+                      type="button"
+                      onClick={() => navigate(`/favorites`)}
+                      style={headerSecondaryBtn}
+                      title="View All Favorites"
+                    >
+                      <Heart size={16} /> Favorites
+                    </button>
+                  )}
                   <button 
                     type="button"
                     onClick={exportToPDF}

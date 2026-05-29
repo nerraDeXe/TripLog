@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import VerifyEmail from './pages/VerifyEmail';
+import Favorites from './pages/Favorites';
 import DocumentTitle from './components/DocumentTitle';
 import { SettingsProvider } from './contexts/SettingsContext';
 import './index.css';
@@ -18,6 +19,7 @@ function App() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/trip/new" element={<Dashboard />} />
           <Route path="/trip/:id" element={<Dashboard />} />
+          <Route path="/favorites" element={<Favorites />} />
         </Routes>
       </Router>
     </SettingsProvider>
