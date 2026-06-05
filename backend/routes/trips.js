@@ -1,5 +1,5 @@
 const express = require('express');
-  const router = express.Router();
+const router = express.Router();
 const auth = require('../middleware/auth');
 const Trip = require('../models/Trip');
 const { getRouteDistance, getMultiLocationRoute } = require('../services/routingService');

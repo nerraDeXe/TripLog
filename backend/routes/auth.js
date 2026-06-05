@@ -15,6 +15,15 @@ router.post('/register', async (req, res) => {
   try {
     const { email, password } = req.body;
 
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      return res.status(400).json({ message: 'Please provide a valid email address' });
+    }
+
     let user = await User.findOne({ email });
     if (user) {
       return res.status(400).json({ message: 'User already exists' });
@@ -22,8 +31,8 @@ router.post('/register', async (req, res) => {
 
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!passwordRegex.test(password)) {
-      return res.status(400).json({ 
-        message: 'Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.' 
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters long, include an uppercase letter, a lowercase letter, a number, and a special character.'
       });
     }
 
@@ -54,9 +63,9 @@ router.post('/register', async (req, res) => {
       // Don't fail the registration if email fails, but log it
     }
 
-    res.status(201).json({ 
+    res.status(201).json({
       message: 'Account created successfully. Please check your email to verify your account.',
-      user: { id: user.id, email: user.email } 
+      user: { id: user.id, email: user.email }
     });
   } catch (error) {
     console.error(error);
@@ -68,10 +77,18 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password, rememberMe } = req.body;
-    
+
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+
     const user = await User.findOne({ email });
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
+    }
+
+    if (!user.password) {
+      return res.status(400).json({ message: 'Please log in using Google.' });
     }
 
     // Check if email is verified
@@ -86,7 +103,7 @@ router.post('/login', async (req, res) => {
 
     // Set token expiry longer when rememberMe is true
     const expiresIn = rememberMe ? '7d' : '24h';
-    const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET || 'secretkey', { expiresIn });
+    const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET, { expiresIn });
     res.json({ token, expiresIn, user: { id: user.id, email: user.email } });
   } catch (error) {
     console.error(error);
@@ -185,7 +202,7 @@ router.get(
   (req, res) => {
     const token = jwt.sign(
       { id: req.user.id, email: req.user.email },
-      process.env.JWT_SECRET || 'secretkey',
+      process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
 
@@ -228,7 +245,7 @@ router.post('/google/callback', async (req, res) => {
     if (user) {
       const jwtToken = jwt.sign(
         { id: user.id, email: user.email },
-        process.env.JWT_SECRET || 'secretkey',
+        process.env.JWT_SECRET,
         { expiresIn: '24h' }
       );
       return res.json({
@@ -254,7 +271,7 @@ router.post('/google/callback', async (req, res) => {
 
       const jwtToken = jwt.sign(
         { id: user.id, email: user.email },
-        process.env.JWT_SECRET || 'secretkey',
+        process.env.JWT_SECRET,
         { expiresIn: '24h' }
       );
       return res.json({
@@ -281,7 +298,7 @@ router.post('/google/callback', async (req, res) => {
 
     const jwtToken = jwt.sign(
       { id: user.id, email: user.email },
-      process.env.JWT_SECRET || 'secretkey',
+      process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
 

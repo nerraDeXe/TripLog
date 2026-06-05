@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { 
-  MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2, 
-  Plus, Search, Star, Clock, Map, ChevronRight, ChevronDown, ChevronUp, TrendingUp, Award, Wind, 
+import {
+  MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2,
+  Plus, Search, Star, Clock, Map, ChevronRight, ChevronDown, ChevronUp, TrendingUp, Award, Wind,
   Eye, Thermometer, Droplets, Coffee, Landmark, TreePine, ShoppingBag, Gauge, X,
   Utensils, Building2, Sunset, CloudRain, CloudSnow, Cloud, Sparkles,
   AlertCircle, RefreshCw, LayoutDashboard, PlusCircle, Route
@@ -73,8 +73,8 @@ const ImageCarousel = ({ locations, style }) => {
   }, [photoUrls.length]);
 
   if (photoUrls.length === 0) return (
-    <div style={{ 
-      ...style, 
+    <div style={{
+      ...style,
       background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
       display: 'flex',
       alignItems: 'center',
@@ -89,21 +89,21 @@ const ImageCarousel = ({ locations, style }) => {
   return (
     <div style={{ position: 'relative', overflow: 'hidden', ...style }}>
       {photoUrls.map((photo, i) => (
-        <img 
+        <img
           key={`${photo}-${i}`}
-          src={photo} 
-          alt="" 
-          style={{ 
-            width: '100%', 
-            height: '100%', 
-            objectFit: 'cover', 
-            position: 'absolute', 
-            top: 0, 
-            left: 0, 
-            opacity: i === currentIndex ? 1 : 0, 
+          src={photo}
+          alt=""
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            opacity: i === currentIndex ? 1 : 0,
             transition: 'opacity 1.35s ease-in-out',
             filter: 'brightness(0.85)'
-          }} 
+          }}
         />
       ))}
       <div style={{
@@ -185,17 +185,17 @@ const TravelStats = ({ trips }) => {
           const lat2 = loc2.coordinates.lat * Math.PI / 180;
           const deltaLat = (loc2.coordinates.lat - loc1.coordinates.lat) * Math.PI / 180;
           const deltaLon = (loc2.coordinates.lon - loc1.coordinates.lon) * Math.PI / 180;
-          const a = Math.sin(deltaLat/2) * Math.sin(deltaLat/2) +
-                    Math.cos(lat1) * Math.cos(lat2) *
-                    Math.sin(deltaLon/2) * Math.sin(deltaLon/2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+          const a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
+            Math.cos(lat1) * Math.cos(lat2) *
+            Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2);
+          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
           tripDistance += R * c;
         }
       }
     }
     return sum + (trip.totalDistance || tripDistance);
   }, 0);
-  
+
   const totalDays = trips.reduce((sum, trip) => {
     if (trip.startDate && trip.endDate) {
       const days = Math.ceil((new Date(trip.endDate) - new Date(trip.startDate)) / (1000 * 60 * 60 * 24));
@@ -203,13 +203,13 @@ const TravelStats = ({ trips }) => {
     }
     return sum;
   }, 0);
-  
-  const uniqueLocations = new Set(trips.flatMap(trip => 
+
+  const uniqueLocations = new Set(trips.flatMap(trip =>
     trip.locations?.map(loc => loc.name?.split(',')[0]) || []
   )).size;
-  
+
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       style={{
@@ -219,9 +219,9 @@ const TravelStats = ({ trips }) => {
         marginBottom: '20px'
       }}
     >
-      <div style={{ 
-        padding: '16px', 
-        background: 'var(--card-bg)', 
+      <div style={{
+        padding: '16px',
+        background: 'var(--card-bg)',
         borderRadius: '12px',
         border: '1px solid var(--panel-border)'
       }}>
@@ -232,9 +232,9 @@ const TravelStats = ({ trips }) => {
           {totalDistance > 0 ? `${Math.round(totalDistance)} km` : '--'}
         </p>
       </div>
-      <div style={{ 
-        padding: '16px', 
-        background: 'var(--card-bg)', 
+      <div style={{
+        padding: '16px',
+        background: 'var(--card-bg)',
         borderRadius: '12px',
         border: '1px solid var(--panel-border)'
       }}>
@@ -245,9 +245,9 @@ const TravelStats = ({ trips }) => {
           {uniqueLocations}
         </p>
       </div>
-      <div style={{ 
-        padding: '16px', 
-        background: 'var(--card-bg)', 
+      <div style={{
+        padding: '16px',
+        background: 'var(--card-bg)',
         borderRadius: '12px',
         border: '1px solid var(--panel-border)'
       }}>
@@ -278,7 +278,7 @@ const EmptyState = ({ type, onCreateTrip }) => {
       suggestion: 'Complete a trip to see your journey history'
     }
   };
-  
+
   const config = illustrations[type];
   if (!config) return null;
 
@@ -294,7 +294,7 @@ const EmptyState = ({ type, onCreateTrip }) => {
         border: '2px dashed var(--panel-border)'
       }}
     >
-      <div style={{ 
+      <div style={{
         width: '80px',
         height: '80px',
         margin: '0 auto 16px',
@@ -313,9 +313,9 @@ const EmptyState = ({ type, onCreateTrip }) => {
       <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
         {config.subtitle}
       </p>
-      <p style={{ 
-        margin: '0 0 24px', 
-        fontSize: '0.8rem', 
+      <p style={{
+        margin: '0 0 24px',
+        fontSize: '0.8rem',
         color: 'var(--text-muted)',
         fontStyle: 'italic'
       }}>
@@ -350,7 +350,7 @@ const Dashboard = () => {
   const [isMobile, setIsMobile] = useState(false);
   const [timeFilter, setTimeFilter] = useState('all');
   const [isTravelRecordsOpen, setIsTravelRecordsOpen] = useState(true);
-  
+
   const [trips, setTrips] = useState([]);
   const [isTripDirty, setIsTripDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState(null);
@@ -391,12 +391,12 @@ const Dashboard = () => {
         fetch(`${API_BASE}/api/trips/${id}`, {
           headers: { 'Authorization': `Bearer ${token}` }
         })
-        .then(r => {
-          if (r.ok) return r.json();
-          throw new Error();
-        })
-        .then(t => setFetchedTrip(t))
-        .catch(() => navigate('/dashboard'));
+          .then(r => {
+            if (r.ok) return r.json();
+            throw new Error();
+          })
+          .then(t => setFetchedTrip(t))
+          .catch(() => navigate('/dashboard'));
       }
     }
   }, [id, trips, isLoadingTrips, fetchedTrip, navigate]);
@@ -494,7 +494,7 @@ const Dashboard = () => {
       navigate('/');
       return;
     }
-    
+
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -542,10 +542,10 @@ const Dashboard = () => {
                 const lat2 = loc2.coordinates.lat * Math.PI / 180;
                 const deltaLat = (loc2.coordinates.lat - loc1.coordinates.lat) * Math.PI / 180;
                 const deltaLon = (loc2.coordinates.lon - loc1.coordinates.lon) * Math.PI / 180;
-                const a = Math.sin(deltaLat/2) * Math.sin(deltaLat/2) +
-                          Math.cos(lat1) * Math.cos(lat2) *
-                          Math.sin(deltaLon/2) * Math.sin(deltaLon/2);
-                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                const a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
+                  Math.cos(lat1) * Math.cos(lat2) *
+                  Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
                 totalDistance += R * c;
               }
             }
@@ -555,7 +555,7 @@ const Dashboard = () => {
         setTrips(tripsWithDistance);
         enrichTripsWithVenuePhotos(tripsWithDistance)
           .then((enriched) => setTrips(enriched))
-          .catch(() => {});
+          .catch(() => { });
       }
     } catch (err) {
       console.error('Failed to fetch trips', err);
@@ -567,11 +567,11 @@ const Dashboard = () => {
   useEffect(() => {
     if (!userLocation) return;
     const [lat, lon] = userLocation;
-    
+
     setIsLoadingWeather(true);
     fetch(`http://localhost:5000/api/weather?lat=${lat}&lon=${lon}`)
       .then(res => { if (!res.ok) throw new Error('Network error'); return res.json(); })
-      .then(data => { 
+      .then(data => {
         if (data.error) throw new Error(data.error);
         // Fix visibility calculation
         const processedData = {
@@ -597,7 +597,7 @@ const Dashboard = () => {
     setIsLoadingPlaces(true);
     fetch(`http://localhost:5000/api/places?lat=${lat}&lon=${lon}`)
       .then(res => { if (!res.ok) throw new Error('Network error'); return res.json(); })
-      .then(data => { 
+      .then(data => {
         if (data.error) throw new Error(data.error);
         // Add mock ratings and open status for demo
         const placesWithRatings = data.map(place => ({
@@ -663,7 +663,7 @@ const Dashboard = () => {
   const handleDeleteTrip = async (id, e) => {
     e.stopPropagation();
     if (!window.confirm("Are you sure you want to delete this trip?")) return;
-    
+
     const token = getToken();
     if (!token) {
       navigate('/');
@@ -700,18 +700,18 @@ const Dashboard = () => {
     if (!weather) return 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))';
     const desc = weather.description?.toLowerCase() || '';
     const condition = weather.condition?.toLowerCase() || '';
-    
-    if (desc.includes('rain') || desc.includes('drizzle') || condition.includes('rain')) 
+
+    if (desc.includes('rain') || desc.includes('drizzle') || condition.includes('rain'))
       return 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)';
-    if (desc.includes('cloud') || condition.includes('cloud')) 
+    if (desc.includes('cloud') || condition.includes('cloud'))
       return 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
-    if (desc.includes('clear') || desc.includes('sun') || condition.includes('clear')) 
+    if (desc.includes('clear') || desc.includes('sun') || condition.includes('clear'))
       return 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)';
-    if (desc.includes('night') || desc.includes('evening')) 
+    if (desc.includes('night') || desc.includes('evening'))
       return 'linear-gradient(135deg, #2c3e50 0%, #3498db 100%)';
-    if (desc.includes('snow') || condition.includes('snow')) 
+    if (desc.includes('snow') || condition.includes('snow'))
       return 'linear-gradient(135deg, #a8c0ff 0%, #3f2b96 100%)';
-    if (desc.includes('storm') || condition.includes('thunder')) 
+    if (desc.includes('storm') || condition.includes('thunder'))
       return 'linear-gradient(135deg, #283048 0%, #859398 100%)';
     return 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))';
   };
@@ -733,19 +733,19 @@ const Dashboard = () => {
 
   const filterPlacesByCategory = (places, filter) => {
     if (!places || filter === 'all') return places;
-    
+
     const categoryMap = {
       'food': ['restaurant', 'cafe', 'bakery', 'bar', 'pub', 'coffee', 'food'],
       'attractions': ['museum', 'landmark', 'attraction', 'monument', 'historical', 'culture', 'theater'],
       'nature': ['park', 'beach', 'mountain', 'garden', 'forest', 'lake', 'nature', 'trail'],
       'shopping': ['mall', 'market', 'shop', 'store', 'boutique', 'outlet', 'plaza']
     };
-    
+
     const keywords = categoryMap[filter] || [];
     return places.filter(place => {
       const categoryLower = (place.category || '').toLowerCase();
       const nameLower = (place.name || '').toLowerCase();
-      return keywords.some(keyword => 
+      return keywords.some(keyword =>
         categoryLower.includes(keyword) || nameLower.includes(keyword)
       );
     });
@@ -825,10 +825,10 @@ const Dashboard = () => {
   };
 
   return (
-    <div style={{ 
-      display: 'flex', 
-      flexDirection: 'column', 
-      height: '100vh', 
+    <div style={{
+      display: 'flex',
+      flexDirection: 'column',
+      height: '100vh',
       backgroundColor: 'var(--bg-color)',
       overflow: 'hidden'
     }}>
@@ -1051,10 +1051,10 @@ const Dashboard = () => {
       )}
 
       {/* Glass Navigation Bar */}
-      <header className="glass-nav" style={{ 
-        padding: '12px 24px', 
-        display: 'flex', 
-        justifyContent: 'space-between', 
+      <header className="glass-nav" style={{
+        padding: '12px 24px',
+        display: 'flex',
+        justifyContent: 'space-between',
         alignItems: 'center',
         position: 'sticky',
         top: 0,
@@ -1074,25 +1074,25 @@ const Dashboard = () => {
           }}>
             <Compass size={24} color="white" />
           </div>
-          <h2 style={{ 
-            margin: 0, 
-            fontSize: '1.3rem', 
-            fontWeight: '700', 
+          <h2 style={{
+            margin: 0,
+            fontSize: '1.3rem',
+            fontWeight: '700',
             background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
-            WebkitBackgroundClip: 'text', 
+            WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
             backgroundClip: 'text'
           }}>
             TripLog
           </h2>
         </div>
-        
+
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ position: 'relative' }}>
             <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input 
-              type="text" 
-              placeholder="Search trips..." 
+            <input
+              type="text"
+              placeholder="Search trips..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -1110,14 +1110,14 @@ const Dashboard = () => {
               onBlur={(e) => e.target.style.width = isMobile ? '140px' : '200px'}
             />
           </div>
-          
-          <button 
-            className={!showForm ? "btn" : "btn-outline"} 
+
+          <button
+            className={!showForm ? "btn" : "btn-outline"}
             onClick={() => navigateWithDirtyGuard('/dashboard')}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '6px', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
               padding: '8px 14px',
               background: !showForm ? 'var(--primary-color)' : 'transparent',
               color: !showForm ? 'white' : 'var(--text-color)',
@@ -1127,14 +1127,14 @@ const Dashboard = () => {
             <LayoutDashboard size={16} />
             {!isMobile && <span>Dashboard</span>}
           </button>
-          
-          <button 
-            className={(showForm && id === 'new') ? "btn" : "btn-outline"} 
+
+          <button
+            className={(showForm && id === 'new') ? "btn" : "btn-outline"}
             onClick={() => navigateWithDirtyGuard('/trip/new')}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '6px', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
               padding: '8px 14px',
               background: (showForm && id === 'new') ? 'var(--primary-color)' : 'transparent',
               color: (showForm && id === 'new') ? 'white' : 'var(--text-color)',
@@ -1144,18 +1144,18 @@ const Dashboard = () => {
             <PlusCircle size={16} />
             {!isMobile && <span>New Trip</span>}
           </button>
-          
-          <button 
-            className="btn-outline" 
+
+          <button
+            className="btn-outline"
             onClick={toggleDarkMode}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
               justifyContent: 'center',
-              gap: '6px', 
+              gap: '6px',
               padding: '8px 12px',
-              borderColor: 'var(--panel-border)', 
-              color: 'var(--text-color)' 
+              borderColor: 'var(--panel-border)',
+              color: 'var(--text-color)'
             }}
             title="Toggle Dark Mode"
           >
@@ -1163,17 +1163,17 @@ const Dashboard = () => {
             {!isMobile && <span>{isDarkMode ? 'Light' : 'Dark'}</span>}
           </button>
 
-          <button 
-            className="btn-outline" 
+          <button
+            className="btn-outline"
             onClick={confirmLogout}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
               justifyContent: 'center',
-              gap: '6px', 
+              gap: '6px',
               padding: '8px 12px',
-              borderColor: 'var(--danger-color, #ef4444)', 
-              color: 'var(--danger-color, #ef4444)' 
+              borderColor: 'var(--danger-color, #ef4444)',
+              color: 'var(--danger-color, #ef4444)'
             }}
           >
             <LogOut size={16} />
@@ -1183,22 +1183,22 @@ const Dashboard = () => {
       </header>
 
       {/* Main Content Area */}
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: showForm ? '1fr' : (isMobile ? '1fr' : '1fr 340px'), 
-        gap: '24px', 
-        flex: 1, 
-        overflow: 'hidden', 
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: showForm ? '1fr' : (isMobile ? '1fr' : '1fr 340px'),
+        gap: '24px',
+        flex: 1,
+        overflow: 'hidden',
         padding: '24px'
       }} className="dashboard-grid">
-      
+
         {showForm ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}>
-            <TripForm 
+            <TripForm
               key={id || 'new'}
-              trip={editingTrip} 
-              onSave={handleSaveTrip} 
-              onCancel={() => navigate('/dashboard')} 
+              trip={editingTrip}
+              onSave={handleSaveTrip}
+              onCancel={() => navigate('/dashboard')}
               onDirtyChange={setIsTripDirty}
               initialLocation={userLocation}
               explorePlaces={places}
@@ -1214,7 +1214,7 @@ const Dashboard = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-color)' }}>Overview</h3>
-                <select 
+                <select
                   value={timeFilter}
                   onChange={(e) => setTimeFilter(e.target.value)}
                   style={{
@@ -1233,58 +1233,58 @@ const Dashboard = () => {
                   <option value="year">This Year</option>
                 </select>
               </div>
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              style={{ 
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '24px',
-              }}
-            >
-              <div className="panel" style={{
-                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
-              }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.1)', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Compass size={24} />
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gap: '24px',
+                }}
+              >
+                <div className="panel" style={{
+                  padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+                }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.1)', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Compass size={24} />
+                  </div>
+                  <div>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Total Trips</p>
+                    <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{filteredStatsTrips.length}</h3>
+                  </div>
                 </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Total Trips</p>
-                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{filteredStatsTrips.length}</h3>
+
+                <div className="panel" style={{
+                  padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+                }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <CalendarDays size={24} />
+                  </div>
+                  <div>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Upcoming Trips</p>
+                    <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsUpcoming.length}</h3>
+                  </div>
                 </div>
-              </div>
-              
-              <div className="panel" style={{
-                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
-              }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CalendarDays size={24} />
+
+                <div className="panel" style={{
+                  padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
+                }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(34, 197, 94, 0.1)', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Award size={24} />
+                  </div>
+                  <div>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Completed Trips</p>
+                    <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsCompleted.length}</h3>
+                  </div>
                 </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Upcoming Trips</p>
-                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsUpcoming.length}</h3>
-                </div>
-              </div>
-              
-              <div className="panel" style={{
-                padding: '16px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px'
-              }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(34, 197, 94, 0.1)', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Award size={24} />
-                </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: '500' }}>Completed Trips</p>
-                  <h3 style={{ margin: '4px 0 0', fontSize: '1.5rem', color: 'var(--text-color)', fontWeight: '700' }}>{statsCompleted.length}</h3>
-                </div>
-              </div>
-            </motion.div>
+              </motion.div>
             </div>
 
             {/* Hero Section - Upcoming Trips */}
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="panel" 
+              className="panel"
               style={{ padding: '16px', borderRadius: '16px' }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
@@ -1308,8 +1308,8 @@ const Dashboard = () => {
                   </div>
                 </div>
                 {upcomingTrips.length > 3 && (
-                  <button 
-                    onClick={() => {/* Implement view all modal */}}
+                  <button
+                    onClick={() => {/* Implement view all modal */ }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -1327,7 +1327,7 @@ const Dashboard = () => {
                   </button>
                 )}
               </div>
-              
+
               {isLoadingTrips ? (
                 <div style={{ display: 'flex', gap: '16px', overflowX: 'auto' }}>
                   {[1, 2, 3].map(i => (
@@ -1349,7 +1349,7 @@ const Dashboard = () => {
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: index * 0.1 }}
                         onClick={() => navigate(`/trip/${trip._id}`)}
-                        style={{ 
+                        style={{
                           width: '300px',
                           minWidth: '300px',
                           flexShrink: 0,
@@ -1370,20 +1370,20 @@ const Dashboard = () => {
                         }}
                       >
                         <ImageCarousel locations={trip.locations} style={{ width: '100%', height: '200px' }} />
-                        
+
                         <motion.button
                           whileHover={{ scale: 1.1 }}
                           whileTap={{ scale: 0.9 }}
-                          style={{ 
-                            position: 'absolute', 
-                            top: '12px', 
-                            right: '12px', 
-                            background: 'rgba(255,255,255,0.95)', 
+                          style={{
+                            position: 'absolute',
+                            top: '12px',
+                            right: '12px',
+                            background: 'rgba(255,255,255,0.95)',
                             backdropFilter: 'blur(10px)',
-                            border: 'none', 
-                            color: 'var(--danger-color, #ef4444)', 
-                            cursor: 'pointer', 
-                            borderRadius: '50%', 
+                            border: 'none',
+                            color: 'var(--danger-color, #ef4444)',
+                            cursor: 'pointer',
+                            borderRadius: '50%',
                             width: '34px',
                             height: '34px',
                             display: 'flex',
@@ -1391,24 +1391,24 @@ const Dashboard = () => {
                             justifyContent: 'center',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
                             zIndex: 10
-                          }} 
+                          }}
                           onClick={(e) => handleDeleteTrip(trip._id, e)}
                         >
                           <Trash2 size={16} />
                         </motion.button>
-                        
-                        <div style={{ 
-                          position: 'absolute', 
-                          bottom: 0, 
-                          left: 0, 
-                          right: 0, 
+
+                        <div style={{
+                          position: 'absolute',
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
                           padding: '20px',
                           background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 50%, rgba(0,0,0,0) 100%)'
                         }}>
-                          <h4 style={{ 
-                            color: 'white', 
-                            margin: '0 0 4px 0', 
-                            fontSize: '1.3rem', 
+                          <h4 style={{
+                            color: 'white',
+                            margin: '0 0 4px 0',
+                            fontSize: '1.3rem',
                             fontWeight: '600',
                             textShadow: '0 1px 2px rgba(0,0,0,0.3)'
                           }}>
@@ -1418,10 +1418,10 @@ const Dashboard = () => {
                             {trip.locations && trip.locations.length > 0 ? trip.locations[0].name?.split(',')[0] : 'No location'}
                           </p>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                            <span style={{ 
-                              padding: '5px 12px', 
-                              background: 'rgba(99, 102, 241, 0.9)', 
-                              borderRadius: '20px', 
+                            <span style={{
+                              padding: '5px 12px',
+                              background: 'rgba(99, 102, 241, 0.9)',
+                              borderRadius: '20px',
                               color: 'white',
                               fontSize: '0.75rem',
                               fontWeight: '600',
@@ -1441,11 +1441,11 @@ const Dashboard = () => {
             </motion.div>
 
             {/* Travel Records */}
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
-              className="panel" 
+              className="panel"
               style={{ padding: '16px', borderRadius: '16px', flex: 1 }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isTravelRecordsOpen ? '24px' : '0', flexWrap: 'wrap', gap: '12px' }}>
@@ -1488,7 +1488,7 @@ const Dashboard = () => {
                   {isTravelRecordsOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                 </motion.button>
               </div>
-              
+
               <AnimatePresence initial={false}>
                 {isTravelRecordsOpen && (
                   <motion.div
@@ -1505,7 +1505,7 @@ const Dashboard = () => {
                         <TravelStats trips={travelRecords} />
                       </div>
                     )}
-                    
+
                     {isLoadingTrips ? (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
                         {[1, 2, 3].map(i => (
@@ -1517,14 +1517,14 @@ const Dashboard = () => {
                         <EmptyState type="records" />
                       </div>
                     ) : (
-                      <ul 
+                      <ul
                         className={filteredRecords.length > 4 ? "records-scrollbar" : ""}
-                        style={{ 
-                          listStyle: 'none', 
-                          padding: 0, 
-                          margin: '16px 0 0 0', 
-                          display: 'flex', 
-                          flexDirection: 'column', 
+                        style={{
+                          listStyle: 'none',
+                          padding: 0,
+                          margin: '16px 0 0 0',
+                          display: 'flex',
+                          flexDirection: 'column',
                           gap: '12px',
                           ...(filteredRecords.length > 4 ? {
                             maxHeight: '380px',
@@ -1540,13 +1540,13 @@ const Dashboard = () => {
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ delay: index * 0.05 }}
                             onClick={() => navigate(`/trip/${record._id}`)}
-                            style={{ 
-                              display: 'flex', 
-                              justifyContent: 'space-between', 
-                              alignItems: 'center', 
-                              padding: '16px', 
-                              backgroundColor: 'var(--card-bg)', 
-                              borderRadius: '12px', 
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '16px',
+                              backgroundColor: 'var(--card-bg)',
+                              borderRadius: '12px',
                               cursor: 'pointer',
                               transition: 'all 0.2s ease',
                               border: '1px solid var(--panel-border)',
@@ -1569,8 +1569,8 @@ const Dashboard = () => {
                                   {record.name}
                                 </h4>
                                 <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: '0 0 6px 0' }}>
-                                  {record.locations && record.locations.length > 0 
-                                    ? record.locations.map(l => l.name?.split(',')[0]).join(' → ') 
+                                  {record.locations && record.locations.length > 0
+                                    ? record.locations.map(l => l.name?.split(',')[0]).join(' → ')
                                     : 'No locations'}
                                 </p>
                                 {record.startDate && (
@@ -1582,44 +1582,44 @@ const Dashboard = () => {
                               </div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0 }}>
-                              <span style={{ 
-                                padding: '5px 12px', 
-                                backgroundColor: record.status === 'Completed' ? 'rgba(34, 197, 94, 0.1)' : record.status === 'Upcoming' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(245, 158, 11, 0.1)', 
-                                color: record.status === 'Completed' ? '#16a34a' : record.status === 'Upcoming' ? '#3b82f6' : '#d97706', 
-                                borderRadius: '20px', 
-                                fontSize: '0.75rem', 
+                              <span style={{
+                                padding: '5px 12px',
+                                backgroundColor: record.status === 'Completed' ? 'rgba(34, 197, 94, 0.1)' : record.status === 'Upcoming' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(245, 158, 11, 0.1)',
+                                color: record.status === 'Completed' ? '#16a34a' : record.status === 'Upcoming' ? '#3b82f6' : '#d97706',
+                                borderRadius: '20px',
+                                fontSize: '0.75rem',
                                 fontWeight: '600',
                                 display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}>
+                                {record.status === 'Completed' ? <Award size={12} /> : record.status === 'Upcoming' ? <CalendarDays size={12} /> : <Edit2 size={12} />}
+                                {record.status}
+                              </span>
+                              <motion.button
+                                whileHover={{ scale: 1.1 }}
+                                whileTap={{ scale: 0.9 }}
+                                style={{
+                                  background: 'rgba(239,68,68,0.1)',
+                                  border: 'none',
+                                  color: '#ef4444',
+                                  cursor: 'pointer',
+                                  borderRadius: '50%',
+                                  width: '34px',
+                                  height: '34px',
+                                  display: 'flex',
                                   alignItems: 'center',
-                                  gap: '4px'
-                                }}>
-                                  {record.status === 'Completed' ? <Award size={12} /> : record.status === 'Upcoming' ? <CalendarDays size={12} /> : <Edit2 size={12} />}
-                                  {record.status}
-                                </span>
-                                <motion.button 
-                                  whileHover={{ scale: 1.1 }}
-                                  whileTap={{ scale: 0.9 }}
-                                  style={{ 
-                                    background: 'rgba(239,68,68,0.1)', 
-                                    border: 'none', 
-                                    color: '#ef4444', 
-                                    cursor: 'pointer',
-                                    borderRadius: '50%',
-                                    width: '34px',
-                                    height: '34px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center'
-                                  }} 
-                                  onClick={(e) => handleDeleteTrip(record._id, e)}
-                                >
-                                  <Trash2 size={16} />
-                                </motion.button>
-                              </div>
-                            </motion.li>
-                          ))}
-                        </ul>
-                      )}
+                                  justifyContent: 'center'
+                                }}
+                                onClick={(e) => handleDeleteTrip(record._id, e)}
+                              >
+                                <Trash2 size={16} />
+                              </motion.button>
+                            </div>
+                          </motion.li>
+                        ))}
+                      </ul>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -1631,12 +1631,12 @@ const Dashboard = () => {
         {!showForm && !isMobile && (
           <aside className="sidebar" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
             {/* Weather Widget */}
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="panel weather-widget scrollbar-hide" 
-              style={{ 
-                padding: '20px', 
+              className="panel weather-widget scrollbar-hide"
+              style={{
+                padding: '20px',
                 borderRadius: '16px',
                 background: getWeatherBackground(weather),
                 position: 'relative',
@@ -1665,7 +1665,7 @@ const Dashboard = () => {
                 borderRadius: '50%',
                 background: 'rgba(255,255,255,0.1)',
               }} />
-              
+
               <div style={{ position: 'relative', zIndex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1676,14 +1676,14 @@ const Dashboard = () => {
                     <span style={{ fontSize: '0.85rem', opacity: 0.9, fontWeight: '500' }}>{weather.location?.split(',')[0]}</span>
                   )}
                 </div>
-                
+
                 {isLoadingWeather ? (
                   <SkeletonLoader type="weather" />
                 ) : errorWeather ? (
                   <div style={{ textAlign: 'center' }}>
                     <AlertCircle size={32} style={{ marginBottom: '8px', opacity: 0.8 }} />
                     <p style={{ color: 'rgba(255,255,255,0.9)' }}>{errorWeather}</p>
-                    <button 
+                    <button
                       onClick={() => window.location.reload()}
                       style={{
                         marginTop: '12px',
@@ -1705,7 +1705,7 @@ const Dashboard = () => {
                 ) : weather ? (
                   (() => {
                     const isSelected = !!selectedForecastDay;
-                    const displayTemp = isSelected 
+                    const displayTemp = isSelected
                       ? Math.round(selectedForecastDay.temperature || selectedForecastDay.temp?.day || selectedForecastDay.temp || selectedForecastDay.main?.temp || 0)
                       : weather.temperature;
                     const displayDesc = isSelected
@@ -1714,7 +1714,7 @@ const Dashboard = () => {
                     const displayIcon = isSelected
                       ? (selectedForecastDay.icon || selectedForecastDay.weather?.[0]?.icon || '01d')
                       : weather.icon;
-                    
+
                     const stat1Label = isSelected ? 'Min/Max' : 'Feels like';
                     const minTemp = isSelected ? Math.round(selectedForecastDay.temp?.min || selectedForecastDay.main?.temp_min || selectedForecastDay.temp_min || selectedForecastDay.min || displayTemp || 0) : 0;
                     const maxTemp = isSelected ? Math.round(selectedForecastDay.temp?.max || selectedForecastDay.main?.temp_max || selectedForecastDay.temp_max || selectedForecastDay.max || displayTemp || 0) : 0;
@@ -1726,14 +1726,14 @@ const Dashboard = () => {
                     const stat2Icon = Droplets;
 
                     const stat3Label = 'Wind';
-                    const windSpeed = isSelected 
+                    const windSpeed = isSelected
                       ? (selectedForecastDay.wind_speed || selectedForecastDay.wind?.speed)
                       : weather.windSpeed;
                     const stat3Value = windSpeed ? `${windSpeed} km/h` : '--';
                     const stat3Icon = Wind;
 
                     const stat4Label = isSelected ? 'Pressure' : 'Visibility';
-                    const stat4Value = isSelected 
+                    const stat4Value = isSelected
                       ? `${selectedForecastDay.pressure || selectedForecastDay.main?.pressure || '--'} hPa`
                       : `${weather.visibility} km`;
                     const stat4Icon = isSelected ? Gauge : Eye;
@@ -1754,8 +1754,8 @@ const Dashboard = () => {
                           </div>
                         )}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '20px', flexWrap: 'wrap', color: 'white' }}>
-                          <img 
-                            src={`http://openweathermap.org/img/wn/${displayIcon}@2x.png`} 
+                          <img
+                            src={`http://openweathermap.org/img/wn/${displayIcon}@2x.png`}
                             alt={displayDesc}
                             style={{ width: '70px', height: '70px', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.1))' }}
                           />
@@ -1768,10 +1768,10 @@ const Dashboard = () => {
                             </p>
                           </div>
                         </div>
-                        
-                        <div style={{ 
-                          display: 'grid', 
-                          gridTemplateColumns: '1fr 1fr', 
+
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: '1fr 1fr',
                           gap: '12px',
                           background: 'rgba(255,255,255,0.15)',
                           backdropFilter: 'blur(10px)',
@@ -1798,44 +1798,44 @@ const Dashboard = () => {
 
                         {forecast && forecast.length > 0 && (
                           <div style={{ marginTop: '20px' }}>
-                            <h4 style={{ margin: '0 0 12px 0', fontSize: '0.9rem', opacity: 0.9, color: 'white' }}>7-Day Forecast</h4>
-                            <div style={{ 
-                              display: 'flex', 
-                              gap: '8px', 
-                              overflowX: 'auto', 
-                              paddingBottom: '8px' 
-                            }} className="forecast-scrollbar">
-                          {forecast.slice(0, 7).map((day, idx) => (
-                            <div key={idx} style={{ 
-                              background: 'rgba(255,255,255,0.15)', 
-                              backdropFilter: 'blur(10px)',
-                              cursor: 'pointer', // Make it clickable
-                              border: selectedForecastDay === day ? '2px solid white' : 'none', // Highlight selected day
-                              transition: 'all 0.2s ease',
-                              borderRadius: '12px', 
-                              padding: '10px',
+                            <h4 style={{ margin: '0 0 12px 0', fontSize: '0.9rem', opacity: 0.9, color: 'white' }}>5-Day Forecast</h4>
+                            <div style={{
                               display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              minWidth: '60px',
-                              color: 'white'
-                            }}
-                            onClick={() => handleForecastDayClick(day)}>
-                              <span style={{ fontSize: '0.75rem', fontWeight: '600' }}>
-                                {new Date(day.date || day.dt * 1000 || Date.now() + (idx + 1) * 86400000).toLocaleDateString('en-US', { weekday: 'short' })}
-                              </span>
-                              <img 
-                                src={`http://openweathermap.org/img/wn/${day.icon || day.weather?.[0]?.icon || '01d'}@2x.png`} 
-                                alt="weather"
-                                style={{ width: '36px', height: '36px', margin: '4px 0' }}
-                                onError={(e) => e.target.style.display = 'none'}
-                              />
-                              <span style={{ fontSize: '0.85rem', fontWeight: '700' }}>
-                                {Math.round(day.temperature || day.temp?.day || day.temp || day.main?.temp || 0)}°
-                              </span>
+                              gap: '8px',
+                              overflowX: 'auto',
+                              paddingBottom: '8px'
+                            }} className="forecast-scrollbar">
+                              {forecast.slice(0, 7).map((day, idx) => (
+                                <div key={idx} style={{
+                                  background: 'rgba(255,255,255,0.15)',
+                                  backdropFilter: 'blur(10px)',
+                                  cursor: 'pointer', // Make it clickable
+                                  border: selectedForecastDay === day ? '2px solid white' : 'none', // Highlight selected day
+                                  transition: 'all 0.2s ease',
+                                  borderRadius: '12px',
+                                  padding: '10px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  minWidth: '60px',
+                                  color: 'white'
+                                }}
+                                  onClick={() => handleForecastDayClick(day)}>
+                                  <span style={{ fontSize: '0.75rem', fontWeight: '600' }}>
+                                    {new Date(day.date || day.dt * 1000 || Date.now() + (idx + 1) * 86400000).toLocaleDateString('en-US', { weekday: 'short' })}
+                                  </span>
+                                  <img
+                                    src={`http://openweathermap.org/img/wn/${day.icon || day.weather?.[0]?.icon || '01d'}@2x.png`}
+                                    alt="weather"
+                                    style={{ width: '36px', height: '36px', margin: '4px 0' }}
+                                    onError={(e) => e.target.style.display = 'none'}
+                                  />
+                                  <span style={{ fontSize: '0.85rem', fontWeight: '700' }}>
+                                    {Math.round(day.temperature || day.temp?.day || day.temp || day.main?.temp || 0)}°
+                                  </span>
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                        </div>
                           </div>
                         )}
                       </div>
@@ -1846,18 +1846,18 @@ const Dashboard = () => {
             </motion.div>
 
             {/* Nearby Places */}
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.1 }}
-              className="panel" 
-              style={{ 
-                padding: '20px', 
-                borderRadius: '16px', 
+              className="panel"
+              style={{
+                padding: '20px',
+                borderRadius: '16px',
                 overflowY: 'auto', // Allow scrolling for nearby places
-                flex: 1, 
-                display: 'flex', 
-                flexDirection: 'column', 
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
                 overflow: 'hidden',
                 boxShadow: 'var(--card-shadow, 0 4px 20px rgba(0,0,0,0.08))'
               }}
@@ -1898,7 +1898,7 @@ const Dashboard = () => {
                   </motion.button>
                 ))}
               </div>
-              
+
               {isLoadingPlaces ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {[1, 2, 3, 4].map(i => (
@@ -1906,14 +1906,14 @@ const Dashboard = () => {
                   ))}
                 </div>
               ) : errorPlaces ? (
-                <div style={{ 
-                  textAlign: 'center', 
+                <div style={{
+                  textAlign: 'center',
                   padding: '40px',
                   color: 'var(--danger-color, #ef4444)'
                 }}>
                   <AlertCircle size={32} style={{ marginBottom: '8px' }} />
                   <p>{errorPlaces}</p>
-                  <button 
+                  <button
                     onClick={() => window.location.reload()}
                     style={{
                       marginTop: '12px',
@@ -1940,13 +1940,13 @@ const Dashboard = () => {
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: idx * 0.05 }}
-                        style={{ 
-                          padding: '12px', 
-                          background: selectedNearbyPlace?.fsq_id === place.fsq_id ? 'var(--selected-bg, rgba(99, 102, 241, 0.1))' : 'var(--card-bg)', 
-                          borderRadius: '12px', 
-                          cursor: 'pointer', 
-                          display: 'flex', 
-                          gap: '12px', 
+                        style={{
+                          padding: '12px',
+                          background: selectedNearbyPlace?.fsq_id === place.fsq_id ? 'var(--selected-bg, rgba(99, 102, 241, 0.1))' : 'var(--card-bg)',
+                          borderRadius: '12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          gap: '12px',
                           alignItems: 'center',
                           border: `1px solid ${selectedNearbyPlace?.fsq_id === place.fsq_id ? 'var(--primary-color)' : 'var(--panel-border)'}`,
                           transition: 'all 0.2s ease'
@@ -1965,22 +1965,22 @@ const Dashboard = () => {
                         }}
                       >
                         {place.photo ? (
-                          <img 
-                            src={place.photo} 
-                            alt={place.name} 
-                            style={{ 
-                              width: '56px', 
-                              height: '56px', 
-                              borderRadius: '10px', 
-                              objectFit: 'cover', 
-                              flexShrink: 0 
-                            }} 
+                          <img
+                            src={place.photo}
+                            alt={place.name}
+                            style={{
+                              width: '56px',
+                              height: '56px',
+                              borderRadius: '10px',
+                              objectFit: 'cover',
+                              flexShrink: 0
+                            }}
                           />
                         ) : (
-                          <div style={{ 
-                            width: '56px', 
-                            height: '56px', 
-                            borderRadius: '10px', 
+                          <div style={{
+                            width: '56px',
+                            height: '56px',
+                            borderRadius: '10px',
                             background: 'linear-gradient(135deg, var(--primary-color), var(--secondary-color, #8b5cf6))',
                             display: 'flex',
                             alignItems: 'center',
@@ -1993,13 +1993,13 @@ const Dashboard = () => {
                         )}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                            <h4 style={{ 
-                              margin: 0, 
-                              fontSize: '0.9rem', 
-                              color: 'var(--text-color)', 
-                              fontWeight: '600', 
-                              overflow: 'hidden', 
-                              textOverflow: 'ellipsis', 
+                            <h4 style={{
+                              margin: 0,
+                              fontSize: '0.9rem',
+                              color: 'var(--text-color)',
+                              fontWeight: '600',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                               flex: 1
                             }}>
@@ -2028,24 +2028,24 @@ const Dashboard = () => {
                             )}
                           </p>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                            <span style={{ 
-                              fontSize: '0.75rem', 
+                            <span style={{
+                              fontSize: '0.75rem',
                               fontWeight: '700',
-                              color: 'var(--primary-color)', 
-                              display: 'flex', 
-                              alignItems: 'center', 
+                              color: 'var(--primary-color)',
+                              display: 'flex',
+                              alignItems: 'center',
                               gap: '4px'
                             }}>
                               <Map size={12} />
                               {place.distance} m
                             </span>
                             {place.rating && (
-                              <span style={{ 
+                              <span style={{
                                 fontSize: '0.75rem',
                                 fontWeight: '600',
-                                color: '#f59e0b', 
-                                display: 'flex', 
-                                alignItems: 'center', 
+                                color: '#f59e0b',
+                                display: 'flex',
+                                alignItems: 'center',
                                 gap: '4px'
                               }}>
                                 <Star size={12} fill="#f59e0b" />
@@ -2089,14 +2089,14 @@ const Dashboard = () => {
                   )}
                 </div>
               ) : (
-                <div style={{ 
-                  textAlign: 'center', 
+                <div style={{
+                  textAlign: 'center',
                   padding: '40px 20px',
                   color: 'var(--text-muted)'
                 }}>
                   <AlertCircle size={32} style={{ marginBottom: '8px', opacity: 0.5 }} />
                   <p>No places found in {placeCategories.find(c => c.id === placeFilter)?.label.toLowerCase()} category</p>
-                  <button 
+                  <button
                     onClick={() => setPlaceFilter('all')}
                     style={{
                       marginTop: '12px',
