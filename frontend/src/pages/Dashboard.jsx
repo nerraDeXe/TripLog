@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import {
-  MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2,
-  Plus, Search, Star, Clock, Map, ChevronRight, ChevronDown, ChevronUp, TrendingUp, Award, Wind,
+import { 
+  MapPin, CalendarDays, Navigation, LogOut, Sun, Moon, Compass, Trash2, Edit2, 
+  Plus, Search, Star, Clock, Map, ChevronRight, ChevronDown, ChevronUp, TrendingUp, Award, Wind, 
   Eye, Thermometer, Droplets, Coffee, Landmark, TreePine, ShoppingBag, Gauge, X,
   Utensils, Building2, Sunset, CloudRain, CloudSnow, Cloud, Sparkles,
-  AlertCircle, RefreshCw, LayoutDashboard, PlusCircle, Route
+  AlertCircle, RefreshCw, LayoutDashboard, PlusCircle, Route,
+  Heart 
 } from 'lucide-react';
 import TripForm from '../components/TripForm';
 import { useSettings } from '../contexts/SettingsContext';
@@ -1145,7 +1146,24 @@ const Dashboard = () => {
             {!isMobile && <span>New Trip</span>}
           </button>
 
-          <button
+          <button 
+            className="btn-outline" 
+            onClick={() => navigateWithDirtyGuard('/favorites')}
+            style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '6px', 
+              padding: '8px 14px',
+              background: 'transparent',
+              color: 'var(--text-color)',
+              borderColor: 'var(--panel-border)'
+            }}
+          >
+            <Heart size={16} fill="currentColor" style={{ color: '#ef4444' }} />
+            {!isMobile && <span>Favorites</span>}
+          </button>
+          
+          <button 
             className="btn-outline"
             onClick={toggleDarkMode}
             style={{

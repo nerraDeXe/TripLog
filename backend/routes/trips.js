@@ -17,6 +17,34 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+// @route   GET /api/user/favorites
+// @desc    Get all favorites from all trips for the user
+// @access  Private
+router.get('/user/favorites', auth, async (req, res) => {
+  try {
+    const trips = await Trip.find({ userId: req.user.id });
+    const allFavorites = [];
+    
+    trips.forEach(trip => {
+      if (trip.favorites && trip.favorites.length > 0) {
+        trip.favorites.forEach(favorite => {
+          allFavorites.push({
+            ...favorite.toObject ? favorite.toObject() : favorite,
+            tripId: trip._id,
+            tripName: trip.name
+          });
+        });
+      }
+    });
+    
+    res.json(allFavorites);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+
 // @route   GET /api/trips/:id
 // @desc    Get single trip by ID
 // @access  Private
@@ -122,6 +150,25 @@ router.post('/:id/favorites', auth, async (req, res) => {
     trip.favorites.push({ placeId, name, lat, lon, category });
     trip = await trip.save();
     res.json(trip);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   GET /api/trips/:id/favorites
+// @desc    Get all favorites for a trip
+// @access  Private
+router.get('/:id/favorites', auth, async (req, res) => {
+  try {
+    const trip = await Trip.findById(req.params.id);
+
+    if (!trip) return res.status(404).json({ message: 'Trip not found' });
+    if (trip.userId.toString() !== req.user.id) {
+      return res.status(401).json({ message: 'Not authorized' });
+    }
+
+    res.json(trip.favorites || []);
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
