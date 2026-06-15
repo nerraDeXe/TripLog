@@ -4,7 +4,7 @@ import { getPlaceSummary, getRouteLegColor, getLocalDateString, formatLocalDateR
 
 export const LocationsTab = ({
   locations, setLocations,
-  isEditMode,
+  isEditMode, draftId,
   startDate, endDate, isDarkMode,
   searchQuery, setSearchQuery, searchLoading, searchResults, addLocation,
   exploreCategory, setExploreCategory, setActiveTab,
@@ -80,19 +80,52 @@ export const LocationsTab = ({
                   {searchResults.map((result, idx) => (
                     <div
                       key={idx}
-                      onClick={() => addLocation(result)}
                       style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
                         padding: '12px',
                         borderBottom: `1px solid var(--panel-border)`,
-                        cursor: 'pointer',
-                        transition: 'background 0.15s',
-                        color: 'var(--text-color)'
+                        background: 'var(--panel-bg)',
+                        color: 'var(--text-color)',
+                        transition: 'background 0.15s'
                       }}
                       onMouseEnter={e => e.currentTarget.style.background = isDarkMode ? '#334155' : '#D1FAE5'}
                       onMouseLeave={e => e.currentTarget.style.background = 'var(--panel-bg)'}
                     >
-                      <div style={{ fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{result.display_name}</div>
+                      <div 
+                        onClick={() => addLocation(result)}
+                        style={{ flex: 1, cursor: 'pointer', overflow: 'hidden' }}
+                      >
+                        <div style={{ fontWeight: 500 }}>{result.display_name.split(',')[0]}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{result.display_name}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (draftId && addLocationToFavorites) {
+                            addLocationToFavorites({
+                              lat: result.lat,
+                              lon: result.lon,
+                              name: result.display_name.split(',')[0],
+                              display_name: result.display_name
+                            }, 'saved_location');
+                          }
+                        }}
+                        disabled={!draftId}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: !draftId ? 'var(--panel-border)' : (favorites.some(f => f.name === result.display_name.split(',')[0]) ? '#fbbf24' : '#94a3b8'),
+                          cursor: !draftId ? 'not-allowed' : 'pointer',
+                          padding: '8px',
+                          opacity: !draftId ? 0.5 : 1
+                        }}
+                        title={!draftId ? "Please save the trip first" : "Save to Favorites"}
+                      >
+                        <Heart size={16} fill={draftId && favorites.some(f => f.name === result.display_name.split(',')[0]) ? '#fbbf24' : 'none'} />
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -262,10 +295,19 @@ export const LocationsTab = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => addLocationToFavorites(loc)}
-                        style={{ background: 'none', border: 'none', color: favorites.some(f => f.name === loc.name) ? '#fbbf24' : '#94a3b8', cursor: 'pointer', padding: '4px' }}
+                        onClick={() => draftId && addLocationToFavorites(loc)}
+                        disabled={!draftId}
+                        style={{ 
+                          background: 'none', 
+                          border: 'none', 
+                          color: !draftId ? 'var(--panel-border)' : (favorites.some(f => f.name === loc.name) ? '#fbbf24' : '#94a3b8'), 
+                          cursor: !draftId ? 'not-allowed' : 'pointer', 
+                          padding: '4px',
+                          opacity: !draftId ? 0.5 : 1
+                        }}
+                        title={!draftId ? "Please save the trip first" : "Save to Favorites"}
                       >
-                        <Heart size={16} fill={favorites.some(f => f.name === loc.name) ? '#fbbf24' : 'none'} />
+                        <Heart size={16} fill={draftId && favorites.some(f => f.name === loc.name) ? '#fbbf24' : 'none'} />
                       </button>
                       {isEditMode && (
                         <button

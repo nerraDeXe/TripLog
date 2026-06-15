@@ -111,7 +111,7 @@ const Favorites = () => {
   const fetchAllFavorites = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
       const res = await fetch(`${API_BASE}/api/trips/user/favorites`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -133,7 +133,7 @@ const Favorites = () => {
   const handleRemoveFavorite = async (tripId, placeId) => {
     try {
       setDeletingId(placeId);
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
       const res = await fetch(`${API_BASE}/api/trips/${tripId}/favorites/${placeId}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }

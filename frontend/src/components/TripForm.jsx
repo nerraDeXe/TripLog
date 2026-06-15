@@ -726,21 +726,38 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
     showNotification(`Removed "${getPlaceSummary(removed[0])}" from destinations`, 'info');
   };
 
-  const addLocationToFavorites = (loc) => {
-    if (!draftId && !name) {
-      showNotification('Please save your trip first before saving favorites', 'warning');
+  const addLocationToFavorites = async (loc, customCategory) => {
+    if (!draftId) {
+      showNotification('Please save your trip first to save favorites', 'warning');
       return;
     }
     const favorite = { 
       placeId: `${loc.lat}-${loc.lon}`, 
-      name: loc.name, 
+      name: loc.name || loc.display_name, 
       lat: loc.lat, 
       lon: loc.lon,
-      category: 'saved_location'
+      category: customCategory || loc.markerCategory || loc.category || 'saved_location'
     };
     if (!favorites.find(f => f.placeId === favorite.placeId)) {
-      setFavorites([...favorites, favorite]);
-      showNotification(`Added "${getPlaceSummary(loc)}" to favorites`);
+      try {
+        const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+        const res = await fetch(`http://localhost:5000/api/trips/${draftId}/favorites`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify(favorite)
+        });
+        if (res.ok) {
+          setFavorites(prev => [...prev, favorite]);
+          showNotification(`Added "${getPlaceSummary(loc)}" to favorites`);
+        } else {
+          showNotification('Failed to save favorite to server', 'error');
+        }
+      } catch (err) {
+        console.error(err);
+        showNotification('Failed to save favorite to server', 'error');
+      }
+    } else {
+      showNotification(`"${getPlaceSummary(loc)}" is already in favorites`, 'info');
     }
   };
 
@@ -1463,7 +1480,7 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
               {activeTab === 'locations' && (
                 <LocationsTab
                   locations={locations} setLocations={setLocations}
-                  isEditMode={isEditMode}
+                  isEditMode={isEditMode} draftId={draftId}
                   startDate={startDate} endDate={endDate} isDarkMode={isDarkMode}
                   searchQuery={searchQuery} setSearchQuery={setSearchQuery} searchLoading={searchLoading}
                   searchResults={searchResults} addLocation={typeof addLocation !== 'undefined' ? addLocation : undefined}
@@ -1719,21 +1736,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                     showNotification(`"${getPlaceSummary(loc)}" is already in your destinations`, 'warning');
                   }
                 } : () => showEditModeNotification()}
-                onSaveToFavorites={() => {
-                  if (!favorites.find(f => f.name === loc.name)) {
-                    setFavorites([...favorites, {
-                      placeId: `${loc.lat}-${loc.lon}`,
-                      name: loc.name,
-                      lat: loc.lat,
-                      lon: loc.lon,
-                      category: 'saved_location'
-                    }]);
-                    showNotification(`Added "${getPlaceSummary(loc)}" to favorites`);
-                  } else {
-                    showNotification(`"${getPlaceSummary(loc)}" is already in favorites`, 'info');
-                  }
-                }}
+                onSaveToFavorites={() => addLocationToFavorites(loc, 'saved_location')}
                 isFavorite={isFavorite}
+                isNewTrip={!draftId}
               />
             );
           })}
@@ -1753,19 +1758,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(acc)}
                 onAddToDestinations={isEditMode ? () => addLocationFromMarker(acc) : () => showEditModeNotification()}
-                onSaveToFavorites={() => {
-                  if (!favorites.find(f => f.name === acc.name)) {
-                    setFavorites([...favorites, {
-                      placeId: `${acc.lat}-${acc.lon}`,
-                      name: acc.name,
-                      lat: acc.lat,
-                      lon: acc.lon,
-                      category: 'hotel'
-                    }]);
-                    showNotification(`Added "${getPlaceSummary(acc)}" to favorites`);
-                  }
-                }}
+                onSaveToFavorites={() => addLocationToFavorites(acc, 'hotel')}
                 isFavorite={isFavorite}
+                isNewTrip={!draftId}
               />
             );
           })}
@@ -1785,19 +1780,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(restaurant)}
                 onAddToDestinations={isEditMode ? () => addLocationFromMarker(restaurant) : () => showEditModeNotification()}
-                onSaveToFavorites={() => {
-                  if (!favorites.find(f => f.name === restaurant.name)) {
-                    setFavorites([...favorites, {
-                      placeId: `${restaurant.lat}-${restaurant.lon}`,
-                      name: restaurant.name,
-                      lat: restaurant.lat,
-                      lon: restaurant.lon,
-                      category: 'restaurant'
-                    }]);
-                    showNotification(`Added "${getPlaceSummary(restaurant)}" to favorites`);
-                  }
-                }}
+                onSaveToFavorites={() => addLocationToFavorites(restaurant, 'restaurant')}
                 isFavorite={isFavorite}
+                isNewTrip={!draftId}
               />
             );
           })}
@@ -1817,19 +1802,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(attraction)}
                 onAddToDestinations={isEditMode ? () => addLocationFromMarker(attraction) : () => showEditModeNotification()}
-                onSaveToFavorites={() => {
-                  if (!favorites.find(f => f.name === attraction.name)) {
-                    setFavorites([...favorites, {
-                      placeId: `${attraction.lat}-${attraction.lon}`,
-                      name: attraction.name,
-                      lat: attraction.lat,
-                      lon: attraction.lon,
-                      category: 'attraction'
-                    }]);
-                    showNotification(`Added "${getPlaceSummary(attraction)}" to favorites`);
-                  }
-                }}
+                onSaveToFavorites={() => addLocationToFavorites(attraction, 'attraction')}
                 isFavorite={isFavorite}
+                isNewTrip={!draftId}
               />
             );
           })}
@@ -1849,19 +1824,9 @@ const TripForm = ({ trip, onSave, onCancel, onDirtyChange, initialLocation, expl
                 tooltipContent={tooltipContent}
                 onClick={() => openDetailModal(place)}
                 onAddToDestinations={isEditMode ? () => addLocationFromMarker(place) : () => showEditModeNotification()}
-                onSaveToFavorites={() => {
-                  if (!favorites.find(f => f.name === place.name)) {
-                    setFavorites([...favorites, {
-                      placeId: `${place.lat}-${place.lon}`,
-                      name: place.name,
-                      lat: place.lat,
-                      lon: place.lon,
-                      category: place.markerCategory || place.category || 'place'
-                    }]);
-                    showNotification(`Added "${getPlaceSummary(place)}" to favorites`);
-                  }
-                }}
+                onSaveToFavorites={() => addLocationToFavorites(place, place.markerCategory || place.category || 'place')}
                 isFavorite={isFavorite}
+                isNewTrip={!draftId}
               />
             );
           })}

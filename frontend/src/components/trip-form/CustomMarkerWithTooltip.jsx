@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Marker, Tooltip } from 'react-leaflet';
 import { PlusCircle, Heart } from 'lucide-react';
 
-export const CustomMarkerWithTooltip = ({ position, icon, tooltipContent, onClick, onAddToDestinations, onSaveToFavorites, isFavorite }) => {
+export const CustomMarkerWithTooltip = ({ position, icon, tooltipContent, onClick, onAddToDestinations, onSaveToFavorites, isFavorite, isNewTrip }) => {
   const markerRef = useRef(null);
   const hideTimeoutRef = useRef(null);
 
@@ -95,24 +95,26 @@ export const CustomMarkerWithTooltip = ({ position, icon, tooltipContent, onClic
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSaveToFavorites();
+                  if (!isNewTrip) onSaveToFavorites();
                 }}
+                disabled={isNewTrip}
                 style={{
                   flex: 1,
                   padding: '4px 8px',
-                  backgroundColor: isFavorite ? '#fbbf24' : '#f1f5f9',
-                  color: isFavorite ? 'white' : '#64748b',
+                  backgroundColor: isNewTrip ? '#e2e8f0' : (isFavorite ? '#fbbf24' : '#f1f5f9'),
+                  color: isNewTrip ? '#94a3b8' : (isFavorite ? 'white' : '#64748b'),
                   border: 'none',
                   borderRadius: '6px',
-                  cursor: 'pointer',
+                  cursor: isNewTrip ? 'not-allowed' : 'pointer',
                   fontSize: '0.7rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '4px'
                 }}
+                title={isNewTrip ? "Please save the trip first" : "Save to Favorites"}
               >
-                <Heart size={12} fill={isFavorite ? 'white' : 'none'} /> {isFavorite ? 'Saved' : 'Save'}
+                <Heart size={12} fill={!isNewTrip && isFavorite ? 'white' : 'none'} /> {isFavorite ? 'Saved' : 'Save'}
               </button>
             </div>
           </div>

@@ -613,7 +613,7 @@ const Dashboard = () => {
       .finally(() => setIsLoadingPlaces(false));
   }, [userLocation]);
 
-  const handleSaveTrip = async (tripData) => {
+  const handleSaveTrip = async (tripData, silent = false) => {
     const token = getToken();
     if (!token) {
       throw new Error('Authentication required. Please log in again.');
@@ -655,7 +655,13 @@ const Dashboard = () => {
       setTrips(prev => prev.map(t => t._id === savedTrip._id ? savedTrip : t));
       setFetchedTrip(savedTrip);
     } else {
-      navigate('/dashboard');
+      if (silent) {
+        setTrips(prev => [...prev, savedTrip]);
+        setFetchedTrip(savedTrip);
+        navigate(`/trip/${savedTrip._id}`, { replace: true });
+      } else {
+        navigate('/dashboard');
+      }
     }
 
     return savedTrip;

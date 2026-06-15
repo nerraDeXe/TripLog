@@ -16,8 +16,15 @@ const isTokenExpired = (expiryDate) => {
   return new Date() > expiryDate;
 };
 
+// Generate reset token expiry (1 hour from now)
+const generateResetTokenExpiry = () => {
+  const now = new Date();
+  return new Date(now.getTime() + 1 * 60 * 60 * 1000); // 1 hour
+};
+
 module.exports = {
   generateVerificationToken,
   generateTokenExpiry,
+  generateResetTokenExpiry,
   isTokenExpired,
 };

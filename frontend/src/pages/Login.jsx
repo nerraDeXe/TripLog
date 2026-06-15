@@ -221,15 +221,23 @@
             </div>
 
             {isLoginMode && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
-                <input 
-                  type="checkbox" 
-                  id="rememberMe" 
-                  checked={rememberMe} 
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  disabled={isLoading}
-                />
-                <label htmlFor="rememberMe" style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Remember me</label>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input 
+                    type="checkbox" 
+                    id="rememberMe" 
+                    checked={rememberMe} 
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    disabled={isLoading}
+                  />
+                  <label htmlFor="rememberMe" style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Remember me</label>
+                </div>
+                <span 
+                  onClick={() => navigate('/forgot-password')}
+                  style={{ fontSize: '0.9rem', color: 'var(--primary-color)', cursor: 'pointer' }}
+                >
+                  Forgot Password?
+                </span>
               </div>
             )}
 
